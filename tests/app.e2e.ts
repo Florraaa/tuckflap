@@ -158,8 +158,8 @@ test.concurrent('the fold plays every time it is asked to, and carries on the wa
 test.concurrent('controls keep their own keys, and Space still pans', opts, async () => {
   const { app, page, errors } = await start(), slider = page.getByLabel('Fold position'), tool = () => page.locator('.tools .on').getAttribute('aria-label'), view = () => page.locator('.sheet2d svg > g').first().getAttribute('transform')
   await page.click('text=Create box'); await page.waitForTimeout(200)
-  await slider.focus(); await page.keyboard.press('Home'); await page.keyboard.press('ArrowRight'); expect(await slider.inputValue()).toBe('1'); await page.keyboard.press('ArrowLeft'); expect(await slider.inputValue()).toBe('0')
-  await page.keyboard.press('Shift+Tab'); await page.keyboard.press(' '); await page.getByLabel('Pause').waitFor(); await page.keyboard.press(' ')
+  await slider.focus(); await page.keyboard.press('Home'); await page.keyboard.press('ArrowRight'); expect(await slider.inputValue()).toBe('1'); await page.keyboard.press('ArrowLeft'); expect(await slider.inputValue()).toBe('0'); await page.keyboard.press('ArrowRight')
+  await page.keyboard.press('Shift+Tab'); await page.keyboard.press(' '); await page.getByLabel('Pause').waitFor(); await page.waitForTimeout(150); await page.keyboard.press(' '); expect(Number(await slider.inputValue())).toBeGreaterThan(1)
   await page.locator('aside .pick select').first().focus(); await page.keyboard.press('b'); expect(await tool()).toBe('Select')
   // A tool picked with the mouse has focus too, but Space belongs to the sheet
   await page.click('[aria-label="Line"]'); const was = await view(), [x, y] = await at(page, 50, 50); await page.keyboard.down(' '); await page.mouse.move(x, y); await page.mouse.down(); await page.mouse.move(x + 80, y + 30, { steps: 3 }); await page.mouse.up(); await page.keyboard.up(' ')
@@ -250,9 +250,10 @@ test.concurrent('a number being typed is kept by Save and by a drag, and dropped
 })
 
 test.concurrent('drags and typed lengths stay straight', opts, async () => {
-  const { app, page, errors } = await start(), path = async (n: number) => (await page.locator('.seg .ink').nth(n).getAttribute('d'))!.match(/-?[\d.]+/g)!.map(Number)
+  const { app, page, errors, menu } = await start(), path = async (n: number) => (await page.locator('.seg .ink').nth(n).getAttribute('d'))!.match(/-?[\d.]+/g)!.map(Number)
   await page.click('dialog >> text=Blank sheet'); await page.keyboard.press('r'); await click(page, 40, 40); await page.mouse.move(...(await at(page, 90, 80))); await page.keyboard.type('103,5x83,5'); await page.keyboard.press('Enter'); expect(await path(1)).toEqual([143.5, 40, 143.5, 123.5])
   await page.keyboard.press('l'); await click(page, 143.5, 40); await page.mouse.move(...(await at(page, 143.9, 15))); await page.keyboard.type('31,75'); await page.keyboard.press('Enter'); expect(await path(4)).toEqual([143.5, 40, 143.5, 8.25]); await page.keyboard.press('Escape')
+  await click(page, 20, 20); await page.mouse.move(...(await at(page, 120, 28))); await page.keyboard.type('100'); await page.keyboard.press('Enter'); expect((await path(5))[3]).toBeGreaterThan(27); await page.keyboard.press('Escape'); await menu('undo') // a slope that shows is kept
   await page.keyboard.press('v'); await page.mouse.move(...(await at(page, 143.5, 20.4))); await page.mouse.down(); await page.mouse.move(...(await at(page, 153.5, 20.4)), { steps: 4 }); await page.mouse.up(); expect(await path(4)).toEqual([153.5, 40, 153.5, 8.25])
   expect(errors).toEqual([]); await app.close()
 })
@@ -263,6 +264,8 @@ test.concurrent('one slider drag is one undo, and pastes step along', opts, asyn
   await page.keyboard.press('l'); await page.keyboard.press('2'); await click(page, 100, 40); await click(page, 100, 100); await page.keyboard.press('Escape'); await page.keyboard.press('v'); await click(page, 100, 60)
   const b = (await slider.boundingBox())!, y = b.y + b.height / 2; await page.mouse.move(b.x + b.width / 2, y); await page.mouse.down(); await page.mouse.move(b.x + b.width - 9, y, { steps: 8 }); await page.mouse.up(); expect(Number(await slider.inputValue())).toBeGreaterThan(150)
   await menu('undo'); await page.waitForTimeout(100); expect(await page.locator('.tag').count()).toBe(0); await click(page, 100, 60); expect(await slider.inputValue()).toBe('90')
+  // A number still being typed is its own step, taken before the slider moves
+  await page.getByLabel('Fold angle').first().fill('30'); await page.mouse.click(b.x + b.width - 9, y); expect(await slider.inputValue()).not.toBe('30'); await menu('undo'); await page.waitForTimeout(100); await click(page, 100, 60); expect(await slider.inputValue()).toBe('30'); await menu('undo'); await page.waitForTimeout(100); await click(page, 100, 60); expect(await slider.inputValue()).toBe('90')
   await menu('copy'); await page.keyboard.press('s'); await page.mouse.move(...(await at(page, 150, 30))); await page.mouse.down(); await page.mouse.move(...(await at(page, 170, 110)), { steps: 4 }); await page.mouse.up()
   await menu('paste'); await menu('paste'); await page.waitForTimeout(100); expect((await ink()).slice(-2)).toEqual(['M105,35L105,95', 'M110,30L110,90'])
   await page.keyboard.press('ArrowRight'); expect((await ink()).slice(-1)).toEqual(['M111,30L111,90']); expect((await ink())[1]).toBe('M160,40L160,100')

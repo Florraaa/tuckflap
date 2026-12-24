@@ -91,8 +91,8 @@ export function Sheet2D() {
       if (start && k === 'Enter' && cursor && typed) {
         // A comma is a decimal point, except between the two sides of a rectangle
         const [a, b] = (s.tool === 'rect' ? typed.split(typed.includes('x') ? 'x' : ',') : [typed]).map(v => parseFloat(v.replace(',', '.'))), near = ortho(start, cursor.p)
-        // Aim is only good to a millimetre: a line meant to run straight or at 45° does, unless it points at something
-        const aim = s.tool === 'line' && !cursor.on && dist(near, cursor.p) < dist(start, cursor.p) * 0.1 ? near : cursor.p, dx = aim[0] - start[0], dy = aim[1] - start[1], l = Math.hypot(dx, dy) || 1
+        // The cursor sits on whole millimetres, so a line off by no more than that is meant to run straight or at 45°, unless it points at something
+        const aim = s.tool === 'line' && !cursor.on && dist(near, cursor.p) < Math.min(0.75, dist(start, cursor.p) * 0.1) ? near : cursor.p, dx = aim[0] - start[0], dy = aim[1] - start[1], l = Math.hypot(dx, dy) || 1
         if (!(a > 0)) return
         return place(s.tool === 'rect' ? [start[0] + a * (dx < 0 ? -1 : 1), start[1] + (b || a) * (dy < 0 ? -1 : 1)] : [round3(start[0] + (dx / l) * a), round3(start[1] + (dy / l) * a)])
       }

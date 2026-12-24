@@ -72,7 +72,7 @@ function SelectionPanel() {
   const same = <T,>(v: T[]) => (new Set(v).size === 1 ? v[0] : undefined), angle = same(folds.map(s => s.angle ?? 90)), step = same(folds.map(s => s.step)), now = segs.length ? same(segs.map(s => s.kind)) : kind
   useEffect(() => setReal(undefined), [sel])
   const held = useRef<Doc | null>(null) // the drawing when the angle slider was picked up: one drag is one undo step
-  const hold = () => { held.current = get().doc; for (const e of ['pointerup', 'pointercancel']) window.addEventListener(e, drop) }, drop = () => { for (const e of ['pointerup', 'pointercancel']) window.removeEventListener(e, drop); const was = held.current; held.current = null; if (was && get().doc !== was) commit(get().doc, {}, was) }
+  const hold = () => { (document.activeElement as HTMLElement | null)?.blur(); held.current = get().doc; /* after a number still being typed has been taken in */ for (const e of ['pointerup', 'pointercancel']) window.addEventListener(e, drop) }, drop = () => { for (const e of ['pointerup', 'pointercancel']) window.removeEventListener(e, drop); const was = held.current; held.current = null; if (was && get().doc !== was) commit(get().doc, {}, was) }
   const patch = use(pickedPatch), face = use(s => s.face), tool = use(s => s.tool)
   if (tool === 'place') return <Palette />
   if (patch) return <PatchPanel patch={patch} />
@@ -274,7 +274,7 @@ function Stage3D() {
       {parts > 0 && n > 0 && <div className="timeline">
         <button className="play" onClick={() => run('play')} aria-label={playing ? 'Pause' : t >= n ? 'Unfold' : 'Fold'} title="Fold or unfold (⌘↩)"><svg width="14" height="14"><path d={playing ? 'M3 1v12M11 1v12' : 'M2 1l11 6-11 6z'} fill="currentColor" stroke="currentColor" strokeWidth={playing ? 3 : 0} /></svg></button>
         <div className="track"><input type="range" min={0} max={n} step={0.001} value={t} aria-label="Fold position" onChange={e => { way.current = 1; set({ t: +e.target.value, playing: false }) }}
-          onKeyDown={e => { const d = { ArrowRight: 1, ArrowUp: 1, ArrowLeft: -1, ArrowDown: -1 }[e.key]; if (d) { e.preventDefault(); set({ t: Math.min(n, Math.max(0, d > 0 ? Math.floor(t + 1) : Math.ceil(t - 1))), playing: false }) } }} />{plan.stages.slice(0, -1).map((s, i) => <i key={i} title={s.text} className={i + 1 === plan.packed ? 'packed' : ''} style={{ left: `calc(7px + (100% - 14px) * ${(i + 1) / n})` }} />)}</div>
+          onKeyDown={e => { const d = { ArrowRight: 1, ArrowUp: 1, ArrowLeft: -1, ArrowDown: -1 }[e.key]; if (d) { e.preventDefault(); way.current = 1; set({ t: Math.min(n, Math.max(0, d > 0 ? Math.floor(t + 1) : Math.ceil(t - 1))), playing: false }) } }} />{plan.stages.slice(0, -1).map((s, i) => <i key={i} title={s.text} className={i + 1 === plan.packed ? 'packed' : ''} style={{ left: `calc(7px + (100% - 14px) * ${(i + 1) / n})` }} />)}</div>
         <output title={name}>{name}</output>
       </div>}
     </div>
