@@ -5,13 +5,13 @@ import type { Patch } from '../core/layers'
 import { MATERIALS, material } from '../core/materials'
 import { perSheet, production } from '../core/production'
 import { TEMPLATES, type Spec } from '../core/templates'
-import { STYLE, bounds, dist, emptyDoc, flatten, foldAngle, isFold, segPoints, type Kind, type Mark, type Method, type V3 } from '../core/types'
+import { STYLE, bounds, dist, emptyDoc, flatten, foldAngle, isFold, segPoints, type Doc, type Kind, type Mark, type Method, type V3 } from '../core/types'
 import type { Role } from '../core/interpret'
 import { onChanged, openFile, reload, safeToReplace, setRole } from './files'
 import { chains, faceAt, trimCuts } from '../core/sheet'
 import { Sheet2D } from './Sheet2D'
 import { stage } from './stage'
-import { DEFAULT_SPEC, commit, corner, cover, dropDraft, editPatch, fillet, fromTemplate, get, load, lostDraft, moveBy, offsetCopy, panelMark, patchFolds, patchSegs, pickedPatch, placePart, recover, remove, resizePatch, run, saveMaterial, scaleAll, selectPatch, set, setKind, subscribe, toast, use, type Board, type Tool } from './store'
+import { DEFAULT_SPEC, commit, corner, cover, dropDraft, editPatch, fillet, fromTemplate, get, load, lostDraft, moveBy, offsetCopy, panelMark, patchFolds, patchSegs, pickedPatch, placePart, preview, recover, remove, resizePatch, run, saveMaterial, scaleAll, selectPatch, set, setKind, subscribe, toast, use, type Board, type Tool } from './store'
 
 const KINDS: Kind[] = ['cut', 'valley', 'mountain', 'perf', 'add', 'peel']
 const fix = (v: number) => String(+v.toFixed(2))
@@ -60,6 +60,8 @@ function SelectionPanel() {
   const segs = doc.segs.filter(s => sel.has(s.id)), folds = segs.filter(s => isFold(s.kind) && !s.c), one = segs.length === 1 && !segs[0].c ? segs[0] : null
   const same = <T,>(v: T[]) => (new Set(v).size === 1 ? v[0] : undefined), angle = same(folds.map(s => s.angle ?? 90)), step = same(folds.map(s => s.step)), now = segs.length ? same(segs.map(s => s.kind)) : kind
   useEffect(() => setReal(undefined), [sel])
+  const held = useRef<Doc | null>(null) // the drawing when the angle slider was picked up: one drag is one undo step
+  const hold = () => { held.current = get().doc; for (const e of ['pointerup', 'pointercancel']) window.addEventListener(e, drop) }, drop = () => { for (const e of ['pointerup', 'pointercancel']) window.removeEventListener(e, drop); const was = held.current; held.current = null; if (was && get().doc !== was) commit(get().doc, {}, was) }
   const patch = use(pickedPatch), face = use(s => s.face), tool = use(s => s.tool)
   if (tool === 'place') return <Palette />
   if (patch) return <PatchPanel patch={patch} />
@@ -70,7 +72,7 @@ function SelectionPanel() {
       <div className="kinds">{KINDS.map((k, i) => <button key={k} className={now === k ? 'on' : ''} onClick={() => setKind(k)} title={`${STYLE[k].hint} (${i + 1})`}><Line kind={k} />{STYLE[k].label}</button>)}</div>
       {folds.length > 0 && <>
         <div className="row2"><Num label="Fold angle" unit="°" value={angle} placeholder="mixed" min={0} max={180} step={5} onChange={a => patchFolds(s => ({ ...s, angle: a }))} /><Num label="Fold order" unit="" value={step} placeholder="auto" min={1} max={99} onChange={v => patchFolds(s => ({ ...s, step: Math.round(v) }))} /></div>
-        <input type="range" min={0} max={180} step={5} value={angle ?? 90} aria-label="Fold angle" onChange={e => patchFolds(s => ({ ...s, angle: +e.target.value }))} />
+        <input type="range" min={0} max={180} step={5} value={angle ?? 90} aria-label="Fold angle" onPointerDown={hold} onChange={e => patchFolds(s => ({ ...s, angle: +e.target.value }), held.current ? preview : commit)} />
         <Choice<Method | undefined> label="Made by" value={same(folds.map(s => s.method))} options={[[undefined, 'Crease'], ['halfcut', 'Half cut'], ['vgroove', 'V groove']]} onPick={m => patchFolds(({ method: _, ...s }) => (m ? { ...s, method: m } : s))} />
         {folds.some(s => s.step !== undefined) && <button className="link" onClick={() => patchFolds(({ step: _, ...s }) => s)}>Use automatic order</button>}
       </>}

@@ -126,7 +126,7 @@ export function fromTemplate(id: string, spec: Spec, keep = false) {
 
 export const patchSegs = (ids: Set<number>, f: (s: Seg) => Seg) => commit({ ...state.doc, segs: state.doc.segs.map(s => (ids.has(s.id) ? f(s) : s)) })
 /** Change the selected folds, all pieces of each. */
-export const patchFolds = (f: (s: Seg) => Seg) => patchSegs(wholeFolds(state.sheet, state.sel), s => (isFold(s.kind) ? f(s) : s))
+export const patchFolds = (f: (s: Seg) => Seg, show: (doc: Doc) => void = commit) => { const ids = wholeFolds(state.sheet, state.sel); show({ ...state.doc, segs: state.doc.segs.map(s => (ids.has(s.id) && isFold(s.kind) ? f(s) : s)) }) }
 export function setKind(kind: Kind) {
   set({ kind })
   if (state.doc.segs.some(s => state.sel.has(s.id))) patchSegs(isFold(kind) ? wholeFolds(state.sheet, state.sel) : state.sel, s => { const { angle, step, method, ...rest } = s; return isFold(kind) ? { ...s, kind } : { ...rest, kind } })
@@ -151,7 +151,8 @@ const picked = () => ({ segs: state.doc.segs.filter(s => state.sel.has(s.id)), m
 function paste(from: typeof clip) {
   if (!from.segs.length && !from.marks.length) return
   const off = (p: Pt): Pt => [p[0] + 5, p[1] - 5], segs = from.segs.map(s => ({ ...mapSeg(s, off), id: newId() })), marks = from.marks.map(m => ({ ...m, at: off(m.at), id: newId() }))
-  commit({ ...state.doc, segs: [...state.doc.segs, ...segs], marks: [...state.doc.marks, ...marks] }, { sel: new Set([...segs, ...marks].map(x => x.id)), tool: 'select' })
+  commit({ ...state.doc, segs: [...state.doc.segs, ...segs], marks: [...state.doc.marks, ...marks] }, { sel: new Set([...segs, ...marks].map(x => x.id)), nodes: [], tool: 'select' })
+  return { segs, marks }
 }
 
 /** Selection, or the whole drawing when nothing is selected. */
@@ -270,7 +271,7 @@ export function placePart(index: number, patch: Partial<Mark>) {
 
 const typing = () => { const e = document.activeElement; return e instanceof HTMLInputElement && e.type !== 'range' && e.type !== 'checkbox' }
 export const drawing: Record<string, () => void> = {
-  undo, redo, copy: () => { clip = picked() }, cut: () => { clip = picked(); remove() }, paste: () => paste(clip), duplicate: () => paste(picked()),
+  undo, redo, copy: () => { clip = picked() }, cut: () => { clip = picked(); remove() }, paste: () => { clip = paste(clip) ?? clip }, duplicate: () => { paste(picked()) },
   'select-all': () => set({ sel: new Set([...state.doc.segs, ...state.doc.marks].map(x => x.id)), tool: 'select', nodes: [] }),
   split: () => { const n = state.doc.segs.length, ids = target(), segs = splitAtCrossings(state.doc.segs, ids, newId); segs.length > n ? commit({ ...state.doc, segs }, { sel: new Set() }) : toast('Nothing crosses these lines.') },
   fillet: () => fillet(3),

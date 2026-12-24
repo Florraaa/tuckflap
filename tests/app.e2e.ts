@@ -254,3 +254,15 @@ test.concurrent('drags and typed lengths stay straight', opts, async () => {
   await page.keyboard.press('v'); await page.mouse.move(...(await at(page, 143.5, 20.4))); await page.mouse.down(); await page.mouse.move(...(await at(page, 153.5, 20.4)), { steps: 4 }); await page.mouse.up(); expect(await path(4)).toEqual([153.5, 40, 153.5, 8.25])
   expect(errors).toEqual([]); await app.close()
 })
+
+test.concurrent('one slider drag is one undo, and pastes step along', opts, async () => {
+  const { app, page, errors, menu } = await start(), slider = page.locator('aside input[type=range]'), ink = () => page.locator('.seg .ink').evaluateAll((e: Element[]) => e.map(x => x.getAttribute('d')))
+  await page.click('dialog >> text=Blank sheet'); await page.keyboard.press('r'); await click(page, 40, 40); await page.mouse.move(...(await at(page, 90, 80))); await page.keyboard.type('120x60'); await page.keyboard.press('Enter')
+  await page.keyboard.press('l'); await page.keyboard.press('2'); await click(page, 100, 40); await click(page, 100, 100); await page.keyboard.press('Escape'); await page.keyboard.press('v'); await click(page, 100, 60)
+  const b = (await slider.boundingBox())!, y = b.y + b.height / 2; await page.mouse.move(b.x + b.width / 2, y); await page.mouse.down(); await page.mouse.move(b.x + b.width - 9, y, { steps: 8 }); await page.mouse.up(); expect(Number(await slider.inputValue())).toBeGreaterThan(150)
+  await menu('undo'); await page.waitForTimeout(100); expect(await page.locator('.tag').count()).toBe(0); await click(page, 100, 60); expect(await slider.inputValue()).toBe('90')
+  await menu('copy'); await page.keyboard.press('s'); await page.mouse.move(...(await at(page, 150, 30))); await page.mouse.down(); await page.mouse.move(...(await at(page, 170, 110)), { steps: 4 }); await page.mouse.up()
+  await menu('paste'); await menu('paste'); await page.waitForTimeout(100); expect((await ink()).slice(-2)).toEqual(['M105,35L105,95', 'M110,30L110,90'])
+  await page.keyboard.press('ArrowRight'); expect((await ink()).slice(-1)).toEqual(['M111,30L111,90']); expect((await ink())[1]).toBe('M160,40L160,100')
+  expect(errors).toEqual([]); await app.close()
+})
