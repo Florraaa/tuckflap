@@ -69,7 +69,8 @@ function tube(d: Draft, ox: number, oy: number, inX: number, inZ: number, len: n
   const t = d.doc.board, X = inX + t, Z = inZ + 2 * t, flap = Math.min(15, X * 0.4), x = [-(Z - t) - flap, -(Z - t), 0, X, X + Z, X + Z + X + t / 2]
   const at = (px: number, py: number): Pt => [ox + px, oy + py]
   d.cut(at(x[1], 0), at(x[5], 0), at(x[5], len), at(x[1], len))
-  d.cut(at(x[1], 0), at(x[0], 3), at(x[0], len - 3), at(x[1], len))
+  const slant = Math.min(3, len / 4)
+  d.cut(at(x[1], 0), at(x[0], slant), at(x[0], len - slant), at(x[1], len))
   d.fold(at(x[1], 0), at(x[1], len), { step: 1 }).fold(at(x[2], 0), at(x[2], len), { step: 2 }).fold(at(x[3], 0), at(x[3], len), { step: 2 }).fold(at(x[4], 0), at(x[4], len), { step: 3 })
   d.base(at(X / 2, len / 2), base).glue(at((x[0] + x[1]) / 2, len / 2))
   return { X, Z, x }
@@ -95,8 +96,9 @@ function tuckEnd(s: Spec, reverse: boolean) {
   const flap = Math.min(15, X * 0.4), tuck = Math.min(18, Math.max(8, Z * 0.6), P * 0.3)
   const x0 = -(Z - t), x1 = X + Z, x2 = x1 + X + t / 2
   const dust = Math.min(X * 0.45, Math.max(10, Z * 0.8)), lo = 1.5 * t + 0.3
-  // Glue flap, kept clear of the tucks
-  d.cut([x0, t], [x0, tuck + 1], [x0 - flap, tuck + 4], [x0 - flap, P - tuck - 4], [x0, P - tuck - 1], [x0, P - t]).fold([x0, tuck + 1], [x0, P - tuck - 1], { step: 1 }).glue([x0 - flap / 2, P / 2])
+  // Glue flap, kept clear of the tucks; its slanted ends shrink before they can meet
+  const slant = Math.min(3, (P - 2 * tuck - 2) * 0.25)
+  d.cut([x0, t], [x0, tuck + 1], [x0 - flap, tuck + 1 + slant], [x0 - flap, P - tuck - 1 - slant], [x0, P - tuck - 1], [x0, P - t]).fold([x0, tuck + 1], [x0, P - tuck - 1], { step: 1 }).glue([x0 - flap / 2, P / 2])
   d.fold([0, t], [0, P - t], { step: 2 }).fold([X, t], [X, P - t], { step: 2 }).fold([x1, t], [x1, P - t], { step: 3 })
   d.cut([x2, -t / 2], [x2, reverse ? P : P + t / 2])
   for (const [end, o] of [[0, -1], [P, 1]] as const) {

@@ -238,3 +238,9 @@ test('a fold broken by a hole is edited as one', () => {
   expect(pieces.length).toBe(2)
   for (const p of pieces) expect([...wholeFolds(buildSheet({ ...doc, segs }), new Set([p.id]))].sort()).toEqual(pieces.map(p => p.id).sort())
 })
+
+test('shallow cartons and sleeves get a whole glue flap', () => {
+  for (const id of ['rte', 'ste', 'sleeve']) for (const board of [0.4, 1.5, 3]) for (const depth of [4, 8, 12, 15, 20]) {
+    const { sheet, report } = run(template(id, { block: [75, depth, 150], board })); expect([id, board, depth, sheet.parts.length, report.clashes.length]).toEqual([id, board, depth, 1, 0])
+  }
+})
