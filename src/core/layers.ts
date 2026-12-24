@@ -1,7 +1,7 @@
 import earcut from 'earcut'
 import { material, type Material } from './materials'
 import { arrange, faceAt, inLoop, vertices, type Sheet } from './sheet'
-import { bounds, flatten, isBoard, isFold, type Doc, type Mark, type Pt, type Seg } from './types'
+import { bounds, dist, flatten, isBoard, isFold, type Doc, type Mark, type Pt, type Seg } from './types'
 
 /** An outlined area on top of the board: something stuck on, or a layer peeled off. */
 export interface Patch {
@@ -135,19 +135,21 @@ export function buildLayers(doc: Doc, sheet: Sheet): Layers {
       return
     }
     // Which panel, or which free flap, each cell of the add-on moves with
-    const frame = new Map(anchored.map(c => [c, cells[c].face])), queue = [...anchored]
+    const frame = new Map(anchored.map(c => [c, cells[c].face]))
     const near = (c: number) => cells[c].rings.flatMap(r => r.map((u, j) => { const v = r[(j + 1) % r.length]; return { o: other(c, u, v), u, v, key: pair(u, v) } })).filter(e => e.o >= 0 && cells[e.o].on.includes(i))
     const level = new Map<number, number>()
     for (const c of anchored) { const f = cells[c].face, top = p.side > 0 ? cells[c].hi : -cells[c].lo; level.set(f, Math.max(level.get(f) ?? -Infinity, top)) } // a stiff piece bridges dips
     const span = (f: number): [number, number] => { const l = level.get(f)!; return p.side > 0 ? [l, l + p.t] : [-l - p.t, -l] }
-    while (queue.length) {
-      const c = queue.shift()!, f = frame.get(c)!
-      for (const e of near(c).sort((a, b) => +isCrease(a.key) - +isCrease(b.key))) {
-        if (frame.has(e.o)) continue
-        let to = f
-        if (isCrease(e.key)) { to = frames++; level.set(to, level.get(f)!); const [z0, z1] = span(f); hinges.push({ patch: i, parent: f, child: to, p: net.pts[e.u],  q: net.pts[e.v], seg: edgeSeg.get(e.key)!, z0, z1 }) }
-        frame.set(e.o, to); queue.push(e.o)
-      }
+    // A free bit goes with whatever it shares the longest edge with, whichever line was drawn first; round a fold only when nothing else holds it
+    for (;;) {
+      const ties = new Map<string, { c: number; o: number; e: ReturnType<typeof near>[number]; l: number }>()
+      for (const [c, f] of frame) for (const e of near(c)) if (!frame.has(e.o)) { const k = `${e.o},${isCrease(e.key) ? `x${c}` : f}`, l = dist(net.pts[e.u], net.pts[e.v]), t = ties.get(k); if (t) t.l += l; else ties.set(k, { c, o: e.o, e, l }) }
+      const best = [...ties.values()].sort((a, b) => +isCrease(a.e.key) - +isCrease(b.e.key) || (Math.abs(a.l - b.l) > 0.01 ? b.l - a.l : 0))[0]
+      if (!best) break
+      const { c, e } = best, f = frame.get(c)!
+      let to = f
+      if (isCrease(e.key)) { to = frames++; level.set(to, level.get(f)!); const [z0, z1] = span(f); hinges.push({ patch: i, parent: f, child: to, p: net.pts[e.u], q: net.pts[e.v], seg: edgeSeg.get(e.key)!, z0, z1 }) }
+      frame.set(best.o, to)
     }
     for (const [c, f] of frame) {
       const [z0, z1] = span(f)
