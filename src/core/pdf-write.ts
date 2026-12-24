@@ -44,8 +44,8 @@ export async function writePdf(doc: Doc, title: string, views: { image: Uint8Arr
     const l = foldLabel(s)
     if (!l) continue
     let a = Math.atan2(s.q[1] - s.p[1], s.q[0] - s.p[0]); if (a > Math.PI / 2 + 0.01) a -= Math.PI; if (a <= -Math.PI / 2 + 0.01) a += Math.PI
-    const width = font.widthOfTextAtSize(l, 1), size = Math.max(1.2, Math.min(2.4, (dist(s.p, s.q) * 0.8) / width)), r = (width * size) / 2
-    const at = [0.5, 0.35, 0.65, 0.2, 0.8].map(t => lerp(s.p, s.q, t)).find(p => placed.every(o => dist(o.at, p) > o.r + r)) ?? lerp(s.p, s.q, 0.5)
+    const width = font.widthOfTextAtSize(l, 1), size = Math.max(0.8, Math.min(2.4, (dist(s.p, s.q) * 0.8) / width)) /* never the full length of its fold: touching labels read as one */, r = (width * size) / 2
+    const at = [0.5, 0.35, 0.65, 0.2, 0.8].map(t => lerp(s.p, s.q, t)).find(p => placed.every(o => dist(o.at, p) > o.r + r + size)) ?? lerp(s.p, s.q, 0.5)
     placed.push({ at, r, w: Math.abs(Math.cos(a)) * r * 2 + 3 }); label(l, at, a, size)
   }
   // Labels on panels: moved aside when they would sit on top of each other, but never off what they describe
@@ -55,7 +55,7 @@ export async function writePdf(doc: Doc, title: string, views: { image: Uint8Arr
     const same = (p: Pt) => (patch ? !!home && inLoop(p, home) && loops.find(o => inLoop(p, o)) === home : !!face && faceAt(sheet, p) === face)
     const box = home ? bounds(home) : face ? bounds(face.loop.map(i => sheet.pts[i])) : { w: 99, h: 99 }, tall = box.h > box.w * 1.5, one = font.widthOfTextAtSize(l, 1)
     const size = Math.max(1.2, Math.min(2.6, (Math.max(box.w, box.h) * 0.85) / one, Math.min(box.w, box.h) * 0.6)), w = one * size
-    const clear = (p: Pt) => placed.every(o => Math.abs(o.at[1] - p[1]) > (tall ? w / 2 : size) + 1.5 || Math.abs(o.at[0] - p[0]) > ((tall ? size : w) + o.w) / 2 + 2)
+    const clear = (p: Pt) => placed.every(o => Math.abs(o.at[1] - p[1]) > (tall ? w / 2 : size) + 1.5 || Math.abs(o.at[0] - p[0]) > ((tall ? size : w) + o.w) / 2 + 3)
     const steps = [0, 4, -4, 8, -8, 13, -13, 19, -19, 27, -27], spots = steps.flatMap(y => [0, 12, -12, 25, -25].map((x): Pt => [m.at[0] + (tall ? y : x), m.at[1] + (tall ? x : y)]))
     const at = spots.find(p => same(p) && clear(p)) ?? m.at
     placed.push({ at, r: w / 2, w: tall ? size : w }); label(l, at, tall ? Math.PI / 2 : 0, size)

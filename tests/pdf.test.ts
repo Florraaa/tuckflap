@@ -1,7 +1,8 @@
 import { mkdirSync, readFileSync, readdirSync, writeFileSync } from 'node:fs'
-import { PDFDocument, cmyk, rgb, StandardFonts } from 'pdf-lib'
+import { PDFDocument, PDFName, PDFNumber, PDFOperator, PDFString, cmyk, degrees, lineTo, moveTo, rgb, StandardFonts, stroke } from 'pdf-lib'
 import * as pdfjs from 'pdfjs-dist/legacy/build/pdf.mjs'
 import { expect, test } from 'vitest'
+import { plate } from '../src/core/extras'
 import { inspect, plan as planOf } from '../src/core/fold'
 import { classify, interpret } from '../src/core/interpret'
 import { readPdf } from '../src/core/pdf-read'
@@ -90,4 +91,24 @@ test('any name can be saved', async () => {
     const d = { ...doc, material: name, marks: [...doc.marks, { id: newId(), type: 'name' as const, at: [at[0], at[1] + 20] as Pt, text: name }] }
     const r = interpret(await read(await writePdf(d, name))); expect(r.doc.marks.find(m => m.type === 'name')?.text).toBe(back); expect(unprintable(d)).toEqual(name === back ? [] : [name])
   }
+})
+
+test('labels close to each other stay apart', async () => {
+  for (const len of [4, 6, 10]) for (const more of [{ angle: 120, step: 2 }, { angle: 45, step: 1, method: 'halfcut' as const }]) {
+    const doc: Doc = { ...TEMPLATES[0].make({ block: [100, 80, 30], board: 1.5, clearance: 1, insert: 0 }), marks: [], segs: [...plate('cut', [50, len], 100, 2 * len), { id: newId(), kind: 'valley', p: [60, 0], q: [60, len], ...more }, { id: newId(), kind: 'valley', p: [60, len], q: [60, 2 * len], ...more }] }
+    expect(interpret(await read(await writePdf(doc, 'x'))).doc.segs.filter(s => s.kind === 'valley').map(({ angle, step, method }) => ({ angle, step, ...(method && { method }) }))).toEqual([more, more])
+  }
+  const doc = TEMPLATES[5].make({ block: [100, 80, 30], board: 1.5, clearance: 1, insert: 0 }); doc.marks.push({ id: newId(), type: 'name', at: [...doc.marks.find(m => m.type === 'base')!.at], text: 'Top' })
+  const back = interpret(await read(await writePdf(doc, 'x'))).doc.marks; expect(back.filter(m => m.type === 'base').length).toBe(1); expect(back.find(m => m.type === 'name')?.text).toBe('Top')
+})
+
+test('hidden layers are skipped, text included, and a turned page is read as shown', async () => {
+  const pdf = await PDFDocument.create(), p = pdf.addPage([300, 200]), f = await pdf.embedFont(StandardFonts.Helvetica), layer = (name: string) => pdf.context.register(pdf.context.obj({ Type: 'OCG', Name: PDFString.of(name) })), [on, off] = [layer('On'), layer('Off')]
+  pdf.catalog.set(PDFName.of('OCProperties'), pdf.context.obj({ OCGs: [on, off], D: { OFF: [off], Order: [on, off] } }))
+  p.node.setFontDictionary(PDFName.of('F0'), f.ref); p.node.Resources()!.set(PDFName.of('Properties'), pdf.context.obj({ A: on, B: off }))
+  const say = (l: string, s: string, y: number) => p.pushOperators(PDFOperator.of('BDC' as never, [PDFName.of('OC'), PDFName.of(l)]), ...[moveTo(10, y), lineTo(90, y), stroke()], PDFOperator.of('BT' as never), PDFOperator.of('Tf' as never, [PDFName.of('F0'), PDFNumber.of(8)]), PDFOperator.of('Td' as never, [PDFNumber.of(10), PDFNumber.of(y)]), PDFOperator.of('Tj' as never, [PDFString.of(s)]), PDFOperator.of('ET' as never), PDFOperator.of('EMC' as never))
+  say('A', 'BOARD 2 mm', 50); say('B', 'BOARD 3 mm', 80)
+  const raw = await read(await pdf.save()); expect(raw.texts.map(t => t.text)).toEqual(['BOARD 2 mm']); expect(raw.strokes.length).toBe(1)
+  const x = (r: typeof raw) => Math.round((Math.min(...r.strokes[0].pieces[0].map(q => q[0])) * 72) / 25.4); expect(x(raw)).toBe(10)
+  p.setRotation(degrees(180)); const turned = await read(await pdf.save()); expect(x(turned)).toBe(210); expect(turned.texts[0].at[0]).toBeCloseTo((300 * 25.4) / 72 - raw.texts[0].at[0])
 })

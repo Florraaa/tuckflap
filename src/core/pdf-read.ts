@@ -1,4 +1,5 @@
 import type { PDFDocumentProxy } from 'pdfjs-dist'
+import type { TextItem } from 'pdfjs-dist/types/src/display/api'
 import type { Raw } from './interpret'
 import { mm, type Pt } from './types'
 
@@ -8,11 +9,12 @@ const mul = (a: M, b: M): M => [a[0] * b[0] + a[2] * b[1], a[1] * b[0] + a[3] * 
 /** Read stroked lines and text from page 1. Fills, images and clipping are not part of the dieline. */
 export async function readPdf(pdf: PDFDocumentProxy, OPS: Record<string, number>): Promise<Raw> {
   const page = await pdf.getPage(1), ops = await page.getOperatorList(), layers = await pdf.getOptionalContentConfig()
-  const [ox, oy] = page.view, k = mm(page.userUnit ?? 1)
+  // As shown on screen, so a turned page keeps its left and right; then y up again
+  const view = page.getViewport({ scale: 1 }), turn = mul([1, 0, 0, -1, 0, view.height], view.transform), k = mm(1)
   const strokeOps = new Set([OPS.stroke, OPS.closeStroke, OPS.fillStroke, OPS.eoFillStroke, OPS.closeFillStroke, OPS.closeEOFillStroke])
   const closing = new Set([OPS.closeStroke, OPS.closeFillStroke, OPS.closeEOFillStroke])
-  let gs = { m: [1, 0, 0, 1, 0, 0] as M, color: '#000000', dash: [] as number[] }
-  const stack: (typeof gs)[] = [], content: { name: string; hidden: boolean }[] = [], raw: Raw = { strokes: [], texts: [] }
+  let gs = { m: turn, color: '#000000', dash: [] as number[] }
+  const stack: (typeof gs)[] = [], content: { name: string; hidden: boolean }[] = [], hides: boolean[] = [], raw: Raw = { strokes: [], texts: [] }
 
   ops.fnArray.forEach((fn, i) => {
     const a = ops.argsArray[i]
@@ -27,10 +29,10 @@ export async function readPdf(pdf: PDFDocumentProxy, OPS: Record<string, number>
     else if (fn === OPS.beginMarkedContent) content.push({ name: '', hidden: false })
     else if (fn === OPS.beginMarkedContentProps) {
       const oc = a[0] === 'OC' ? a[1] : null, group = oc?.id ? layers.getGroup(oc.id) : null
-      content.push({ name: group?.name ?? '', hidden: !!oc && !layers.isVisible(oc) })
+      content.push({ name: group?.name ?? '', hidden: !!oc && !layers.isVisible(oc) }); if (oc) hides.push(content.at(-1)!.hidden)
     } else if (fn === OPS.endMarkedContent) content.pop()
     else if (fn === OPS.constructPath && strokeOps.has(a[0]) && a[1][0] && !content.some(c => c.hidden)) {
-      const d = a[1][0] as Float32Array, pieces: Pt[][] = [], at = (j: number): Pt => { const [x, y] = [d[j], d[j + 1]], m = gs.m; return [(m[0] * x + m[2] * y + m[4] - ox) * k, (m[1] * x + m[3] * y + m[5] - oy) * k] }
+      const d = a[1][0] as Float32Array, pieces: Pt[][] = [], at = (j: number): Pt => { const [x, y] = [d[j], d[j + 1]], m = gs.m; return [(m[0] * x + m[2] * y + m[4]) * k, (m[1] * x + m[3] * y + m[5]) * k] }
       let cur: Pt = [0, 0], start: Pt = [0, 0]
       const line = (q: Pt) => { pieces.push([cur, q]); cur = q }
       for (let j = 0; j < d.length;) switch (d[j++]) {
@@ -49,15 +51,20 @@ export async function readPdf(pdf: PDFDocumentProxy, OPS: Record<string, number>
   // Rejoin text that an editor split into runs along one baseline
   type Run = { text: string; x: number; y: number; dx: number; dy: number; w: number; size: number }
   const runs: Run[] = []
-  for (const it of (await page.getTextContent()).items) {
-    if (!('str' in it) || !it.str.trim()) continue
-    const [a, b, , , x, y] = it.transform as M, size = Math.hypot(a, b) || it.height, dx = a / size, dy = b / size, last = runs[runs.length - 1]
+  // Text only says that it is on some layer, so its layers are matched with the drawing's by order
+  const items = (await page.getTextContent({ includeMarkedContent: true })).items as (TextItem | { type: string; tag?: string })[], known = items.filter(it => 'type' in it && it.tag === 'OC').length === hides.length, open: boolean[] = []
+  let nth = 0
+  for (const it of items) {
+    if ('type' in it) { it.type === 'endMarkedContent' ? open.pop() : open.push(it.tag === 'OC' && known && hides[nth++]); continue }
+    if (!it.str.trim() || open.some(Boolean)) continue
+    const [a, b, , , x, y] = mul(turn, it.transform), width = it.width * (page.userUnit ?? 1), size = Math.hypot(a, b) || it.height, dx = a / size, dy = b / size, last = runs[runs.length - 1]
     if (last && Math.abs(last.dx - dx) + Math.abs(last.dy - dy) < 0.01) {
       const along = (x - last.x) * dx + (y - last.y) * dy - last.w, off = Math.abs((y - last.y) * dx - (x - last.x) * dy)
-      if (off < size * 0.2 && along > -size * 0.3 && along < size) { last.text += (along > size * 0.12 ? ' ' : '') + it.str; last.w += along + it.width; continue }
+      const fresh = /^(\d+(\.\d+)?\s*°|(BASE|GLUE|TEAR|NAME|ADD|PEEL|BOARD|BLOCK)\b)/.test(it.str) && !/\b(GRAIN|NAME)$/.test(last.text.trim()) // a label of its own, however close
+      if (off < size * 0.2 && along > -size * 0.3 && along < size * 0.6 && !(fresh && along > size * 0.12)) { last.text += (along > size * 0.12 ? ' ' : '') + it.str; last.w += along + width; continue }
     }
-    runs.push({ text: it.str, x, y, dx, dy, w: it.width, size })
+    runs.push({ text: it.str, x, y, dx, dy, w: width, size })
   }
-  raw.texts = runs.map(r => ({ text: r.text.replace(/\s+/g, ' '), at: [(r.x + (r.dx * r.w) / 2 - r.dy * r.size * 0.35 - ox) * k, (r.y + (r.dy * r.w) / 2 + r.dx * r.size * 0.35 - oy) * k] }))
+  raw.texts = runs.map(r => ({ text: r.text.replace(/\s+/g, ' '), at: [(r.x + (r.dx * r.w) / 2 - r.dy * r.size * 0.35) * k, (r.y + (r.dy * r.w) / 2 + r.dx * r.size * 0.35) * k] }))
   return raw
 }
