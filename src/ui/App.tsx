@@ -50,7 +50,7 @@ function SpecFields({ spec, onChange, insert }: { spec: Spec; onChange: (s: Spec
     <div className="row3">{['Width', 'Depth', 'Height'].map((l, i) => <Num key={l} label={l} value={spec.block[i]} min={1} max={2000} onChange={dim(i)} />)}</div>
     <div className="row2"><Num label="Board" value={spec.board} min={0.1} max={10} step={0.1} onChange={board => onChange({ ...spec, board })} /><Num label="Clearance" value={spec.clearance} min={0} max={100} step={0.5} onChange={clearance => onChange({ ...spec, clearance })} /></div>
     <MaterialPick value={spec.material ?? 'E-flute'} onPick={n => onChange({ ...spec, material: n, board: material(n).t })} />
-    {insert && <div className="row2"><Num label="Insert margin" value={spec.insert} min={0} max={200} onChange={i => onChange({ ...spec, insert: i })} /><p className="hint">0 leaves the insert out</p></div>}
+    {insert && <div className="row2"><Num label="Insert margin" value={spec.insert} min={0} max={200} onChange={i => onChange({ ...spec, insert: i })} /><p className="hint">0 leaves the insert out. At least board + 5 mm is used</p></div>}
   </>
 }
 

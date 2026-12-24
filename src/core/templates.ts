@@ -42,13 +42,13 @@ function tray(s: Spec) {
 }
 
 function lidBox(s: Spec) {
-  const d = new Draft(s), t = s.board, c = 2 * s.clearance, m = 2 * s.insert, gap = 15
+  const d = new Draft(s), t = s.board, c = 2 * s.clearance, m = s.insert && 2 * Math.max(s.insert, t + 5), gap = 15 // a narrower insert would have no rim left around its window
   const inX = s.block[0] + c + m, inY = s.block[1] + c + m, wall = s.block[2] + s.clearance + t / 2
   const base = trayAt(d, 0, 0, inX, inY, wall)
   let x = base.X + 2 * wall + gap
   if (m) {
     // Platform: legs fold down (mountain), the block drops through the window
-    const leg = Math.max(8, s.block[2] * 0.5), X = inX - 1 - t, Y = inY - 1 - t, w = s.block[0] + c, h = s.block[1] + c
+    const h0 = s.block[2], leg = Math.max(0.5, Math.min(Math.max(8, h0 * 0.5), h0 + s.clearance - t / 2)), X = inX - 1 - t, Y = inY - 1 - t, w = s.block[0] + c, h = s.block[1] + c
     const ox = x - wall + leg, at = (px: number, py: number): Pt => [ox + px, base.Y / 2 - Y / 2 + py]
     d.shape(at(0, 0), at(0, -leg), at(X, -leg), at(X, 0), at(X, t), at(X + leg, t), at(X + leg, Y - t), at(X, Y - t), at(X, Y), at(X, Y + leg), at(0, Y + leg), at(0, Y), at(0, Y - t), at(-leg, Y - t), at(-leg, t), at(0, t))
     d.fold(at(0, 0), at(X, 0), { step: 3, kind: 'mountain' }).fold(at(0, Y), at(X, Y), { step: 3, kind: 'mountain' })

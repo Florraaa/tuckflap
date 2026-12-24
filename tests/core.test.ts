@@ -244,3 +244,10 @@ test('shallow cartons and sleeves get a whole glue flap', () => {
     const { sheet, report } = run(template(id, { block: [75, depth, 150], board })); expect([id, board, depth, sheet.parts.length, report.clashes.length]).toEqual([id, board, depth, 1, 0])
   }
 })
+
+test('an insert always has a rim and never stands taller than the box', () => {
+  for (const board of [0.4, 1.5, 3, 7]) for (const insert of [1, 3, 8, 12]) for (const height of [2, 5, 8, 30]) {
+    const spec = { block: [100, 80, height] as [number, number, number], board, insert }, { report } = run(template('lidbox', spec)), bare = run(template('lidbox', { ...spec, insert: 0 })).report
+    expect([board, insert, height, report.clashes.length, report.blockHits.length]).toEqual([board, insert, height, bare.clashes.length, bare.blockHits.length])
+  }
+})
