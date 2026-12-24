@@ -166,3 +166,13 @@ test.concurrent('controls keep their own keys, and Space still pans', opts, asyn
   expect(await view()).not.toBe(was); expect(await tool()).toBe('Line')
   expect(errors).toEqual([]); await app.close()
 })
+
+test.concurrent('undo gives the template back', opts, async () => {
+  const { app, page, errors, menu } = await start(), aside = page.locator('aside'), width = aside.getByLabel('Width').first()
+  await page.click('text=Create box'); await page.waitForTimeout(200)
+  await width.fill('140'); await page.keyboard.press('Enter'); await menu('undo'); await page.waitForTimeout(100)
+  expect(await side(page)).toContain('The box follows these numbers'); expect(await width.inputValue()).toBe('100')
+  await menu('redo'); await page.waitForTimeout(100); expect(await width.inputValue()).toBe('140'); await menu('undo'); await page.waitForTimeout(100)
+  await width.fill('120'); await page.keyboard.press('Enter'); await page.waitForTimeout(100); expect(await side(page)).toContain('The box follows these numbers')
+  expect(errors).toEqual([]); await app.close()
+})

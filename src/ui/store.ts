@@ -12,9 +12,11 @@ import { bounds, dist, emptyDoc, isBoard, isFold, mapSeg, newId, segPoints, type
 
 export type Tool = 'select' | 'stretch' | 'line' | 'rect' | 'circle' | 'base' | 'glue' | 'measure' | 'place'
 export type Board = 'kraft' | 'white' | 'grey' | 'black'
+/** A drawing in the undo history, with the template it was following */
+export interface Step { doc: Doc; origin: State['origin'] }
 export interface State {
   doc: Doc; sheet: Sheet; plan: Plan; report: Report
-  past: Doc[]; future: Doc[]
+  past: Step[]; future: Step[]
   /** Selected line and mark ids */
   sel: Set<number>
   /** Points picked with the stretch tool */
@@ -86,13 +88,13 @@ export const preview = (doc: Doc) => set(redraw(doc))
 /** Apply a change as one undo step. `before` is the drawing at the start of a drag. */
 export function commit(doc: Doc, patch: Partial<State> = {}, before = state.doc) {
   const next = redraw(doc)
-  set({ ...next, past: [...state.past.slice(-199), before], future: [], dirty: true, origin: state.origin && follows(doc, state.origin.made, next.plan.layers) ? state.origin : null, raw: null, styles: [], ...patch })
+  set({ ...next, past: [...state.past.slice(-199), { doc: before, origin: state.origin }], future: [], dirty: true, origin: state.origin && follows(doc, state.origin.made, next.plan.layers) ? state.origin : null, raw: null, styles: [], ...patch })
   keepDraft()
 }
 function travel(from: 'past' | 'future', to: 'past' | 'future') {
-  const doc = state[from].at(-1)
-  if (!doc) return
-  set({ ...redraw(doc), [from]: state[from].slice(0, -1), [to]: [...state[to], state.doc], sel: new Set(), nodes: [], face: -1, dirty: true, origin: null, raw: null, styles: [] })
+  const step = state[from].at(-1)
+  if (!step) return
+  set({ ...redraw(step.doc), [from]: state[from].slice(0, -1), [to]: [...state[to], { doc: state.doc, origin: state.origin }], sel: new Set(), nodes: [], face: -1, dirty: true, origin: step.origin, raw: null, styles: [] })
   keepDraft()
 }
 export const undo = () => travel('past', 'future')
