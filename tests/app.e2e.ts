@@ -185,3 +185,13 @@ test.concurrent('a closed box stays closed when its file gains folds', opts, asy
   await page.waitForTimeout(1100); draw(3); await toast(page, /Reloaded/); expect(await slider.getAttribute('max')).toBe('3'); expect(await slider.inputValue()).toBe('3')
   expect(errors).toEqual([]); await app.close()
 })
+
+test.concurrent('answers about another house style leave the app’s own files alone', opts, async () => {
+  const { app, page, errors, menu, answer } = await start(), house = join(dir, 'house.svg'), own = join(process.cwd(), 'examples/Tray.pdf')
+  writeFileSync(house, '<svg xmlns="http://www.w3.org/2000/svg" width="200mm" height="100mm" viewBox="0 0 200 100"><g fill="none"><rect x="10" y="10" width="120" height="50" stroke="#f00"/><path d="M60 10v50" stroke="#000"/></g></svg>')
+  await page.click('dialog >> text=Blank sheet'); await answer(house); await menu('open'); await page.locator('text=Lines in this file').waitFor()
+  await page.getByLabel('Meaning of #ff0000 line').selectOption('cut'); await page.getByLabel('Meaning of #000000 line').selectOption('valley'); expect(await side(page)).toContain('2 panels, 1 folds')
+  await answer(join(dir, 'house.pdf')); await menu('save'); await toast(page, /Saved house/)
+  for (const f of [join(dir, 'house.pdf'), own]) { await answer(f); await menu('open'); await page.waitForTimeout(500); expect(await page.getByLabel('Meaning of #000000 line').inputValue()).toBe('cut'); expect(await side(page)).not.toContain('edge to edge') }
+  expect(errors).toEqual([]); await app.close()
+})

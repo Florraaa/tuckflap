@@ -1,7 +1,7 @@
 import * as pdfjs from 'pdfjs-dist'
 import workerUrl from 'pdfjs-dist/build/pdf.worker.min.mjs?url'
 import { readDxf, writeDxf, writeSvg } from '../core/cutfile'
-import { interpret, type Raw, type Role } from '../core/interpret'
+import { classify, interpret, type Raw, type Role } from '../core/interpret'
 import { readPdf } from '../core/pdf-read'
 import { unprintable, writePdf } from '../core/pdf-write'
 import { compare, drawing, dropDraft, get, load, set, toast } from './store'
@@ -24,14 +24,16 @@ const desk = () => window.desk!
 const base = (f: string) => f.split('/').pop()!.replace(/\.(pdf|ai|svg|dxf)$/i, '')
 const message = (e: unknown) => (e instanceof Error ? e.message.replace(/^Error invoking remote method '\w+': (Error: )?/, '') : String(e))
 
-async function parse(file: string): Promise<{ raw: Raw; ours: boolean }> {
+/** `ours`: last written by this app. `rules`: drawn by the published rules, which stays true after a round trip through Illustrator. */
+async function parse(file: string): Promise<{ raw: Raw; ours: boolean; rules: boolean }> {
   const data = await desk().read(file)
-  if (/\.svg$/i.test(file)) return { raw: readSvg(new TextDecoder().decode(data)), ours: false }
-  if (/\.dxf$/i.test(file)) return { raw: readDxf(new TextDecoder().decode(data)), ours: false }
+  if (/\.svg$/i.test(file)) return { raw: readSvg(new TextDecoder().decode(data)), ours: false, rules: false }
+  if (/\.dxf$/i.test(file)) return { raw: readDxf(new TextDecoder().decode(data)), ours: false, rules: false }
   const task = pdfjs.getDocument({ data: new Uint8Array(data), verbosity: 0 })
   try {
     const pdf = await task.promise, info = (await pdf.getMetadata()).info as { Creator?: string }
-    return { raw: await readPdf(pdf, pdfjs.OPS), ours: info.Creator === 'Packaging Composer' }
+    const raw = await readPdf(pdf, pdfjs.OPS), ours = info.Creator === 'Packaging Composer'
+    return { raw, ours, rules: ours || raw.texts.some(t => /^Scale 1:1\. Drawn from the inside/.test(t.text)) }
   } finally { void task.destroy() }
 }
 
@@ -44,6 +46,8 @@ function understand(raw: Raw, roles: Record<string, Role>) {
   return { doc: r.doc, hasBlock: r.hasBlock, patch: { raw, roles, styles: r.styles, notes } }
 }
 const remembered = (): Record<string, Role> => { try { return JSON.parse(localStorage.getItem('roles') ?? '{}') } catch { return {} } }
+/** Answers given earlier about line styles. A file that follows the rules takes them only for styles the rules leave open. */
+const answers = (rules: boolean) => Object.fromEntries(Object.entries(remembered()).filter(([key]) => { const [color, dash, ...layer] = key.split('|'); return !rules || classify(color, dash ? dash.split(' ').map(Number) : [], layer.join('|')).unsure }))
 
 export async function safeToReplace() { return !get().dirty || (await desk().ask('Discard unsaved changes?', `“${get().name}” has changes that are not saved.`, ['Discard', 'Cancel'])) === 0 }
 
@@ -52,10 +56,10 @@ export async function openFile(file: string) {
   if (!(await safeToReplace())) return
   const mine = ++opening
   try {
-    const { raw, ours } = await parse(file)
+    const { raw, ours, rules } = await parse(file)
     if (mine !== opening) return // a later file was opened meanwhile
     if (!raw.strokes.length) return toast(`No stroked lines were found on page 1 of ${file.split('/').pop()}. Filled shapes and images are not read as a dieline.`, true)
-    const { doc, patch, hasBlock } = understand(raw, remembered())
+    const { doc, patch, hasBlock } = understand(raw, answers(rules))
     load(doc, { ...patch, showBlock: hasBlock, file, name: base(file), foreign: !ours })
     await desk().watch(file)
   } catch (e) { toast(`Could not open ${file.split('/').pop()}: ${message(e)}`, true) }
@@ -70,10 +74,10 @@ export async function reload(tries = 4): Promise<void> {
   const { file, fit, session, doc: seen } = get()
   if (!file) return
   try {
-    const { raw, ours } = await parse(file)
+    const { raw, ours, rules } = await parse(file)
     if (get().session !== session) return
     if (get().doc !== seen) return set({ stale: true }) // edited while the file was being read
-    const { doc, patch } = understand(raw, { ...remembered(), ...get().roles })
+    const { doc, patch } = understand(raw, { ...answers(rules), ...get().roles })
     load(doc, { ...patch, file, name: base(file), foreign: !ours, fit, ...foldedAs() })
     toast('Reloaded from disk.')
   } catch (e) {
@@ -113,7 +117,7 @@ export async function save(as = false): Promise<boolean> {
     ownWrite = Date.now()
     if (get().session !== session) return true // another drawing was opened meanwhile
     // Edits made while the file was being written stay marked as unsaved
-    set({ file, foreign: false, stale: false, dirty: get().doc !== doc })
+    set({ file, foreign: false, stale: false, roles: {}, dirty: get().doc !== doc })
     if (!get().dirty) dropDraft()
     await desk().watch(file)
     const odd = unprintable(doc)
@@ -148,7 +152,7 @@ Object.assign(drawing, {
   'compare-file': async () => {
     const f = await desk().choose()
     if (!f) return
-    try { const { raw } = await parse(f); compare(interpret(raw, remembered()).doc, base(f)) } catch (e) { toast(`Could not open ${f.split('/').pop()}: ${message(e)}`, true) }
+    try { const { raw, rules } = await parse(f); compare(interpret(raw, answers(rules)).doc, base(f)) } catch (e) { toast(`Could not open ${f.split('/').pop()}: ${message(e)}`, true) }
   },
 })
 export function onChanged(file: string) {
