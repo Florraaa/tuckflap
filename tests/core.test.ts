@@ -2,7 +2,7 @@ import { describe, expect, test } from 'vitest'
 import { inspect, planFold } from '../src/core/fold'
 import { buildSheet, closeGaps, splitAtCrossings } from '../src/core/sheet'
 import { TEMPLATES, type Spec } from '../src/core/templates'
-import { emptyDoc, newId, type Doc, type Kind, type Pt } from '../src/core/types'
+import { dist, emptyDoc, newId, type Doc, type Kind, type Pt } from '../src/core/types'
 
 export const line = (kind: Kind, p: Pt, q: Pt, more = {}) => ({ id: newId(), kind, p, q, ...more })
 export const box = (x0: number, y0: number, x1: number, y1: number) => [line('cut', [x0, y0], [x1, y0]), line('cut', [x1, y0], [x1, y1]), line('cut', [x1, y1], [x0, y1]), line('cut', [x0, y1], [x0, y0])]
@@ -61,6 +61,9 @@ describe.each(TEMPLATES)('$name', ({ id, make }) => {
     expect(sheet.idle).toEqual([])
     expect(sheet.parts.length).toBe(id === 'lidbox' ? (spec.insert ? 3 : 2) : id === 'traysleeve' ? 2 : 1)
     expect(plan.closing).toEqual([])
+    // No line drawn twice: a cutter would run it twice
+    const drawn = doc.segs.reduce((n, s) => n + dist(s.p, s.q), 0), unique = sheet.edges.reduce((n, e) => n + dist(sheet.pts[e.u], sheet.pts[e.v]), 0)
+    expect(drawn).toBeCloseTo(unique, 1)
     expect(report.clashes).toEqual([])
     expect(report.blockHits).toEqual([])
     for (const v of Object.values(report.clearance)) if (v !== null) { expect(v).toBeGreaterThan(-0.01); expect(v).toBeLessThan(spec.clearance * 2 + spec.board + 2) }

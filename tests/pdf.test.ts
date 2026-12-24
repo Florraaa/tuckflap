@@ -1,0 +1,50 @@
+import { writeFileSync, mkdirSync } from 'node:fs'
+import { PDFDocument, cmyk, rgb, StandardFonts } from 'pdf-lib'
+import * as pdfjs from 'pdfjs-dist/legacy/build/pdf.mjs'
+import { expect, test } from 'vitest'
+import { inspect, planFold } from '../src/core/fold'
+import { classify, interpret } from '../src/core/interpret'
+import { readPdf } from '../src/core/pdf-read'
+import { writePdf } from '../src/core/pdf-write'
+import { buildSheet } from '../src/core/sheet'
+import { TEMPLATES } from '../src/core/templates'
+import { pt, type Doc } from '../src/core/types'
+
+const read = async (data: Uint8Array) => readPdf(await pdfjs.getDocument({ data, verbosity: 0 }).promise, pdfjs.OPS)
+const summary = (doc: Doc) => {
+  const sheet = buildSheet(doc), plan = planFold(sheet), r = inspect(doc, sheet, plan), n = (v: number | null) => (v === null ? null : Math.round(v * 100 + 0.01) / 100 + 0) // nudge: exact halves round alike
+  return { faces: sheet.faces.length, steps: plan.steps, stages: plan.stages, joints: plan.joints.map(j => `${j.sign * j.angle}#${j.step}`).sort(), glue: sheet.faces.filter(f => f.glue).length, size: r.size.map(n), clear: Object.values(r.clearance).map(n), clashes: r.clashes.length, hits: r.blockHits.length, board: doc.board, block: doc.block, blockPos: doc.blockPos.map(n) }
+}
+
+test.each(TEMPLATES)('$name survives save and reopen', async ({ id, make }) => {
+  for (const board of [0.4, 1.5, 3]) {
+    const doc = make({ block: [100, 80, 30], board, clearance: 1, insert: 12 }), bytes = await writePdf(doc, id)
+    if (board === 1.5) { mkdirSync('test-results', { recursive: true }); writeFileSync(`test-results/${id}.pdf`, bytes) }
+    const back = interpret(await read(bytes))
+    expect(back.warnings).toEqual([])
+    expect(back.styles.some(s => s.unsure)).toBe(false)
+    expect(summary(back.doc)).toEqual(summary(doc))
+  }
+})
+
+test('reads a drawing made elsewhere: black-only dashes, CMYK, labels, scaled groups', async () => {
+  const pdf = await PDFDocument.create(), p = pdf.addPage([600, 600]), f = await pdf.embedFont(StandardFonts.Helvetica), at = (x: number, y: number) => ({ x: pt(x), y: pt(y) })
+  p.drawRectangle({ ...at(10, 10), width: pt(100), height: pt(40), borderColor: cmyk(0, 0, 0, 1), borderWidth: 1 })
+  p.drawLine({ start: at(50, 10), end: at(50, 50), dashArray: [12, 6], color: rgb(0, 0, 0) })
+  p.drawLine({ start: at(80, 10), end: at(80, 50), dashArray: [12, 3, 2, 3], color: rgb(0, 0, 0) })
+  p.drawLine({ start: at(0, 5), end: at(120, 5), color: rgb(0.7, 0.7, 0.7) })
+  p.drawText('45°', { ...at(51, 30), size: 8, font: f }); p.drawText('BOARD 2 mm', { ...at(10, 80), size: 8, font: f }); p.drawText('BASE', { ...at(20, 30), size: 8, font: f }); p.drawText('My product', { ...at(10, 100), size: 8, font: f })
+  const r = interpret(await read(await pdf.save())), sheet = buildSheet(r.doc)
+  expect(r.warnings).toEqual([]); expect(r.doc.board).toBe(2)
+  expect(planFold(sheet).joints.map(j => j.sign * j.angle)).toEqual([45, -90])
+  expect(sheet.faces[sheet.parts[0].base].area).toBeCloseTo(1600, 0)
+})
+
+test('line style rules', () => {
+  expect(classify('#231f20', [], 'Layer 1').role).toBe('cut')
+  expect(classify('#2e3192', [3, 1.5], '').role).toBe('valley')
+  expect(classify('#ed1c24', [4, 1, 1, 1], '')).toEqual({ role: 'mountain', unsure: false })
+  expect(classify('#ff0000', [], '').unsure).toBe(true)
+  expect(classify('#ff00ff', [], 'CutContour').role).toBe('cut')
+  expect(classify('#ff00ff', [], '')).toEqual({ role: 'ignore', unsure: true })
+})

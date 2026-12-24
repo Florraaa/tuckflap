@@ -68,7 +68,7 @@ function lidBox(s: Spec) {
 function tube(d: Draft, ox: number, oy: number, inX: number, inZ: number, len: number, base: Parameters<Draft['base']>[1] = {}) {
   const t = d.doc.board, X = inX + t, Z = inZ + 2 * t, flap = Math.min(15, X * 0.4), x = [-(Z - t) - flap, -(Z - t), 0, X, X + Z, X + Z + X + t / 2]
   const at = (px: number, py: number): Pt => [ox + px, oy + py]
-  d.rect(ox + x[1], oy, ox + x[5], oy + len)
+  d.cut(at(x[1], 0), at(x[5], 0), at(x[5], len), at(x[1], len))
   d.cut(at(x[1], 0), at(x[0], 3), at(x[0], len - 3), at(x[1], len))
   d.fold(at(x[1], 0), at(x[1], len), { step: 1 }).fold(at(x[2], 0), at(x[2], len), { step: 2 }).fold(at(x[3], 0), at(x[3], len), { step: 2 }).fold(at(x[4], 0), at(x[4], len), { step: 3 })
   d.base(at(X / 2, len / 2), base).glue(at((x[0] + x[1]) / 2, len / 2))
@@ -112,8 +112,7 @@ function tuckEnd(s: Spec, reverse: boolean) {
       d.cut([a, y(-t)], [a, y(L)], [a + k, y(L)], [a + k, y(L + tuck - r)], [a + k + r, y(L + tuck)], [b - k - r, y(L + tuck)], [b - k, y(L + tuck - r)], [b - k, y(L)], [b, y(L)], [b, end])
       d.fold([a, end], [b, end], { step: 6 }).fold([a + k, y(L)], [b - k, y(L)], { step: 5 })
     }
-    const plain = (a: number, b: number) => d.cut([a, y(-t)], [a, y(t / 2)], [b, y(t / 2)], [b, y(-t)])
-    if (onBase) { lid(0); d.cut([X, end], [X, y(-t)]); plain(x1, x2) } else { lid(x1); d.cut([x1 + X, end], [x2, end]); plain(0, X) }
+    if (onBase) { lid(0); d.cut([X, end], [X, y(-t)]).cut([x1, y(-t)], [x1, y(t / 2)], [x2, y(t / 2)]) } else { lid(x1); d.cut([x1 + X, end], [x2, end]); d.cut([0, y(-t)], [0, y(t / 2)], [X, y(t / 2)], [X, y(-t)]) }
   }
   d.base([X / 2, P / 2])
   if (reverse) d.doc.blockPos = [0, 0, t] // the block rests on the tuck that slides in over the base
