@@ -178,7 +178,7 @@ export function buildSheet(doc: Doc): Sheet {
   parts.sort((a, b) => left(a) - left(b)).forEach((p, i) => p.faces.forEach(f => (faces[f].part = i)))
 
   const loose = pts.filter((_, i) => out[i].length === 1 && edges[out[i][0] >> 1].seg.kind === 'cut')
-  const working = new Set(hinges.map(h => h.seg.id)), idle = doc.segs.filter(s => isFold(s.kind) && !working.has(s.id))
+  const working = new Set(hinges.map(h => h.seg.id)), idle = doc.segs.filter(s => isFold(s.kind) && !s.c && !working.has(s.id))
   return { pts, edges, faces, hinges, parts, loose, idle }
 }
 

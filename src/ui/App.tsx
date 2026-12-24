@@ -57,7 +57,7 @@ function SpecFields({ spec, onChange, insert }: { spec: Spec; onChange: (s: Spec
 function SelectionPanel() {
   const sel = use(s => s.sel), doc = use(s => s.doc), nodes = use(s => s.nodes), sheet = use(s => s.sheet), kind = use(s => s.kind)
   const [gap, setGap] = useState(5), [r, setR] = useState(3), [by, setBy] = useState<[number, number]>([0, 0]), [real, setReal] = useState<number>()
-  const segs = doc.segs.filter(s => sel.has(s.id)), folds = segs.filter(s => isFold(s.kind)), one = segs.length === 1 && !segs[0].c ? segs[0] : null
+  const segs = doc.segs.filter(s => sel.has(s.id)), folds = segs.filter(s => isFold(s.kind) && !s.c), one = segs.length === 1 && !segs[0].c ? segs[0] : null
   const same = <T,>(v: T[]) => (new Set(v).size === 1 ? v[0] : undefined), angle = same(folds.map(s => s.angle ?? 90)), step = same(folds.map(s => s.step)), now = segs.length ? same(segs.map(s => s.kind)) : kind
   useEffect(() => setReal(undefined), [sel])
   const patch = use(pickedPatch), face = use(s => s.face), tool = use(s => s.tool)
@@ -188,6 +188,8 @@ function CheckPanel() {
   if (sheet.loose.length) issues.push({ text: `${sheet.loose.length} cut end${sheet.loose.length > 1 ? 's' : ''} not joined to anything`, bad: !sheet.faces.length, fix: ['Close gaps', () => run('close-gaps')] })
   if (!sheet.faces.length) issues.push({ text: 'No closed panel yet, so there is nothing to fold', bad: true })
   if (idle.length) issues.push({ text: `${idle.length} fold line${idle.length > 1 ? 's do' : ' does'} not run edge to edge`, bad: true, go: () => set({ sel: new Set(idle.map(s => s.id)) }) })
+  const curved = doc.segs.filter(s => isFold(s.kind) && s.c)
+  if (curved.length) issues.push({ text: `${curved.length} curved fold${curved.length > 1 ? 's' : ''} kept flat. Only straight lines can fold`, bad: false, go: () => set({ sel: new Set(curved.map(s => s.id)), face: -1 }) })
   for (const t of stray) issues.push({ text: t, bad: true })
   for (const m of r.misfits) issues.push({ text: `Panels miss each other by ${m.gap.toFixed(1)} mm at this fold`, bad: true, go: () => set({ sel: new Set([sheet.hinges[m.hinge].seg.id]) }) })
   if (block && r.blockHits.length) issues.push({ text: `The block runs into ${r.blockHits.length === 1 ? name(r.blockHits[0]) : `${r.blockHits.length} things`}`, bad: true, go: show(r.blockHits[0]) })
@@ -207,7 +209,7 @@ function CheckPanel() {
       <p className="hint">Outside {r.size.map(v => (Math.round(v * 100) / 100).toFixed(1)).join(' × ')} mm. {sheet.faces.filter(f => f.part >= 0).length} panels, {new Set([...sheet.hinges.map(h => h.seg), ...hinges.map(h => h.seg)].filter(foldAngle).map(s => s.id)).size} folds.</p>
     </>}
     {issues.map((i, k) => <div key={k} className={`issue ${i.bad ? 'bad' : ''}`}>{i.go ? <button className="link" onClick={i.go}>{i.text}</button> : <span>{i.text}</span>}{i.fix && <button onClick={i.fix[1]}>{i.fix[0]}</button>}</div>)}
-    {!issues.length && <p className="ok">Folds cleanly, nothing collides</p>}
+    {issues.length === (curved.length ? 1 : 0) && <p className="ok">Folds cleanly, nothing collides</p>}
   </Section>
 }
 

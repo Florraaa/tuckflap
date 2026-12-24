@@ -74,9 +74,9 @@ export function interpret(raw: Raw, roles: Record<string, Role> = {}): Reading {
       const p = piece.map(v => v.map(n => Math.round(n * 1000) / 1000) as Pt) // PDF readers hand back 32-bit noise
       const q = p[p.length - 1]
       if (dist(p[0], q) < 0.001 && p.length === 2) continue
-      let kind = row.role
-      if (p.length === 4 && isFold(kind)) { curved++; kind = 'perf' }
-      doc.segs.push({ id: newId(), kind, p: p[0], q, ...(p.length === 4 && { c: [p[1], p[2]] as [Pt, Pt] }) })
+      const kind = row.role, bent = p.length === 4 && !(isFold(kind) && [p[1], p[2]].every(c => project(c, p[0], q)[1] < 0.01)) // a straight fold drawn with handles is still straight
+      if (bent && isFold(kind)) curved++
+      doc.segs.push({ id: newId(), kind, p: p[0], q, ...(bent && { c: [p[1], p[2]] as [Pt, Pt] }) })
     }
   }
   if (curved) warnings.push(`${curved} curved fold line${curved > 1 ? 's' : ''} kept flat. Only straight lines can fold.`)

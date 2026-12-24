@@ -4,9 +4,9 @@ import { inspect, plan as planOf } from '../src/core/fold'
 import { interpret } from '../src/core/interpret'
 import { layOut, perSheet, production } from '../src/core/production'
 import { buildSheet } from '../src/core/sheet'
-import { shape } from '../src/core/extras'
+import { plate, shape } from '../src/core/extras'
 import { TEMPLATES } from '../src/core/templates'
-import { bounds, type Doc } from '../src/core/types'
+import { bounds, emptyDoc, flatten, newId, type Doc, type Pt } from '../src/core/types'
 
 const box = (id = 'mailer', board = 1.5) => TEMPLATES.find(t => t.id === id)!.make({ block: [100, 80, 30], board, clearance: 1, insert: 0 })
 const dressed = (): Doc => { const d = box(), s = buildSheet(d), at = d.marks[0].at; for (const [dy, id] of [[-25, 'strip'], [25, 'strip'], [0, 'sticker']] as const) { const r = shape(d, s, { id, w: 60, h: 12, turned: false, side: 'inside' }, [at[0], at[1] + dy]); d.segs.push(...r.segs); d.marks.push(...r.marks) } d.segs.find(x => x.kind === 'valley')!.method = 'halfcut'; return d }
@@ -36,4 +36,12 @@ test('cut list, weight and sheets', () => {
   expect(p.rows[1].weight).toBeCloseTo(2 * 6 * 1.2 * 0.15 * 0.29, 2) // two strips, 6 x 1.2 x 0.15 cm at 0.29 g/cm³
   expect(perSheet({ w: 240, h: 250 }, { w: 1000, h: 700 }, 5, false)).toBe(8); expect(perSheet({ w: 240, h: 340 }, { w: 1000, h: 700 }, 5, true)).toBe(8); expect(perSheet({ w: 2000, h: 9 }, { w: 1000, h: 700 }, 5, false)).toBe(0)
   const out = layOut(d, l.patches, 100); expect(out.length).toBe(3); expect(new Set(out.map(o => `${o.at}`)).size).toBe(3)
+})
+
+test('a curved crease stays a flat crease through DXF, and a straight one drawn with handles folds', () => {
+  const doc = { ...emptyDoc(), segs: [...plate('cut', [50, 25], 100, 50), { id: newId(), kind: 'valley' as const, p: [60, 0] as Pt, q: [60, 50] as Pt, c: [[75, 15], [75, 35]] as [Pt, Pt] }] }, size = (d: Doc) => tell(d).size
+  const back = interpret(readDxf(writeDxf(doc, planOf(doc, buildSheet(doc)).layers))), folds = back.doc.segs.filter(s => s.kind === 'valley')
+  expect(size(doc)).toEqual([100, 50, 1.5]); expect(size(back.doc)).toEqual([100, 50, 1.5]); expect(folds.every(s => s.c)).toBe(true); expect(back.doc.segs.some(s => s.kind === 'perf')).toBe(false)
+  const far = Math.max(...folds.flatMap(s => flatten(s)).map(p => p[0])); expect(far).toBeCloseTo(71.25, 1)
+  const straight = interpret({ strokes: [{ color: '#0000ff', dash: [3, 1.5], layer: '', pieces: [[[60, 0], [60, 10], [60, 40], [60, 50]]] }], texts: [] }); expect(straight.warnings).toEqual([]); expect(straight.doc.segs[0].c).toBeUndefined()
 })

@@ -53,7 +53,8 @@ export const STYLE: Record<Kind, { color: string; dash: number[]; label: string;
 }
 export const isFold = (k: Kind) => k === 'valley' || k === 'mountain'
 export const isBoard = (k: Kind) => k !== 'add' && k !== 'peel'
-export const foldAngle = (s: Seg) => (isFold(s.kind) ? s.angle ?? 90 : 0)
+/** A curved fold is creased but stays flat. */
+export const foldAngle = (s: Seg) => (isFold(s.kind) && !s.c ? s.angle ?? 90 : 0)
 
 let last = 0
 export const newId = () => ++last
