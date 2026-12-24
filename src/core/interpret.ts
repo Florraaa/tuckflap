@@ -136,7 +136,7 @@ export function markLabel(m: Mark): string {
     case 'name': return `NAME ${m.text}`
     case 'board': return board(m.t, m.material, m.grain)
     // The thickness is always written, so that a number in the material's own name is not taken for it
-    default: return join(m.type.toUpperCase(), (m.t !== undefined || m.material) && `${num(m.t ?? material(m.material).t)} mm`, m.material, m.side?.toUpperCase(), step)
+    default: return join(m.type.toUpperCase(), (m.t !== undefined || (m.type === 'add' && m.material)) && `${num(m.t ?? material(m.material).t)} mm`, m.material, m.side?.toUpperCase(), step)
   }
 }
 export const boardLabel = (d: Doc) => board(d.board, d.material, d.grain)

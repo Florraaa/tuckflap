@@ -2,7 +2,7 @@ import { mkdirSync, readFileSync, readdirSync, writeFileSync } from 'node:fs'
 import { PDFDocument, PDFName, PDFNumber, PDFOperator, PDFString, cmyk, degrees, lineTo, moveTo, rgb, StandardFonts, stroke } from 'pdf-lib'
 import * as pdfjs from 'pdfjs-dist/legacy/build/pdf.mjs'
 import { expect, test } from 'vitest'
-import { plate } from '../src/core/extras'
+import { plate, shape } from '../src/core/extras'
 import { inspect, plan as planOf } from '../src/core/fold'
 import { classify, interpret } from '../src/core/interpret'
 import { addMaterial } from '../src/core/materials'
@@ -119,4 +119,23 @@ test('material names may hold a size or a side', async () => {
   addMaterial({ name: 'Greyboard 1.5 mm', t: 1.8, color: '#a9a9a4', density: 630, use: 'board' })
   doc.segs.push(...plate('add', at, 40, 20)); doc.marks.push({ id: newId(), type: 'add', at: [at[0], at[1] + 5], material: 'Greyboard 1.5 mm', side: 'outside' })
   const back = interpret(await read(await writePdf(doc, 'x'))).doc; expect(back.material).toBe('Inside liner'); expect(back.marks.find(m => m.type === 'add')).toMatchObject({ material: 'Greyboard 1.5 mm', t: 1.8, side: 'outside' })
+})
+
+test('labels near the edge of the sheet, or of their piece, come back whole', async () => {
+  const spec = { block: [100, 80, 30] as [number, number, number], board: 1.5, clearance: 1, insert: 0 }, tape = (doc: Doc, at: Pt, turned = false) => { const r = shape(doc, buildSheet(doc), { id: 'dstape', w: 60, h: 8, turned, side: 'outside' }, at); return { ...doc, segs: [...doc.segs, ...r.segs], marks: [...doc.marks, ...r.marks] } }
+  const tell = (d: Doc) => { const s = buildSheet(d), l = planOf(d, s).layers; return [l.stray, l.patches.map(p => [p.material.name, p.t, p.side]), s.faces.map(f => f.name).filter(Boolean)] }, get = (id: string) => TEMPLATES.find(t => t.id === id)!.make(spec)
+  const lid = get('mailer'); lid.marks.push({ id: newId(), type: 'name', at: [54.8, -16], text: 'Lid' })
+  for (const d of [tape(get('tray'), [-15.9, 43.3]), tape(get('tray'), [119.4, 43.3]), tape(get('tray'), [-15.9, 43.3], true), tape(get('tray'), [50, 100]), tape(lid, [65.4, -19.2])]) expect(tell(interpret(await read(await writePdf(d, 'x'))).doc)).toEqual(tell(d))
+})
+
+test('short pieces of a fold keep their labels', async () => {
+  for (const [n, len] of [[2, 2], [2, 3.5], [3, 3], [3, 5]]) for (const more of [{ angle: 45 }, { step: 2 }, { angle: 120, step: 12 }]) {
+    const doc: Doc = { ...TEMPLATES[0].make({ block: [100, 80, 30], board: 1.5, clearance: 1, insert: 0 }), marks: [], segs: [...plate('cut', [50, (n * len) / 2], 100, n * len), ...Array.from({ length: n }, (_, i) => ({ id: newId(), kind: 'valley' as const, p: [60, i * len] as Pt, q: [60, (i + 1) * len] as Pt, ...more }))] }
+    expect([n, len, interpret(await read(await writePdf(doc, 'x'))).doc.segs.filter(s => s.kind === 'valley').map(({ angle, step }) => ({ ...(angle && { angle }), ...(step && { step }) }))]).toEqual([n, len, Array(n).fill(more)])
+  }
+})
+
+test('spaced-out labels from other programs are read whole', async () => {
+  const pdf = await PDFDocument.create(), p = pdf.addPage([400, 200]), font = await pdf.embedFont(StandardFonts.Helvetica), say = ['BASE   @0,0,3', 'BOARD 1.5 mm   E-flute', 'ADD 1 mm   Felt   INSIDE']; say.forEach((t, i) => p.drawText(t, { x: 20, y: 40 + i * 40, size: 8, font }))
+  expect((await read(await pdf.save())).texts.map(t => t.text)).toEqual(say.map(t => t.replace(/ +/g, ' ')))
 })

@@ -13,7 +13,38 @@ export async function writePdf(doc: Doc, title: string, views: { image: Uint8Arr
   const pdf = await PDFDocument.create(), font = await pdf.embedFont(StandardFonts.Helvetica), bold = await pdf.embedFont(StandardFonts.HelveticaBold)
   pdf.setTitle(title); pdf.setCreator('Packaging Composer')
   const b = bounds(doc.segs.length ? doc.segs.flatMap(segPoints) : [[0, 0], [100, 100]]), side = 18, foot = 46
-  const W = Math.max(b.w + 2 * side, 215), H = b.h + side + 8 + foot, ox = (W - b.w) / 2 - b.x0, oy = foot + 8 - b.y0
+  /** Fold labels closer than this read as one: end to end they need a gap, side by side only their height. */
+  const hits = (o: { at: Pt; r: number }, p: Pt, r: number, size: number, a: number) => { const dx = p[0] - o.at[0], dy = p[1] - o.at[1]; return Math.abs(dx * Math.cos(a) + dy * Math.sin(a)) <= o.r + r + size && Math.abs(dy * Math.cos(a) - dx * Math.sin(a)) <= size * 1.2 + 0.6 }
+  const placed: { at: Pt; r: number; w: number }[] = []
+  /** Text centred exactly on a point: the reader matches labels by their centre. */
+  const labels: { s: string; at: Pt; angle: number; size: number }[] = [], label = (s: string, at: Pt, angle: number, size: number) => void labels.push({ s, at, angle, size })
+  for (const s of doc.segs.filter(s => isFold(s.kind))) {
+    const l = foldLabel(s)
+    if (!l) continue
+    let a = Math.atan2(s.q[1] - s.p[1], s.q[0] - s.p[0]); if (a > Math.PI / 2 + 0.01) a -= Math.PI; if (a <= -Math.PI / 2 + 0.01) a += Math.PI
+    const width = font.widthOfTextAtSize(l, 1), size = Math.max(0.8, Math.min(2.4, (dist(s.p, s.q) * 0.8) / width)) /* never the full length of its fold: touching labels read as one */, r = (width * size) / 2
+    const mid = lerp(s.p, s.q, 0.5), beside = [3, -3, 4.5, -4.5].map((d): Pt => [mid[0] - Math.sin(a) * d, mid[1] + Math.cos(a) * d]) // no room along a short fold: step off it, still within its 6 mm
+    const at = [...[0.5, 0.35, 0.65, 0.2, 0.8].map(t => lerp(s.p, s.q, t)), ...beside].find(p => placed.every(o => !hits(o, p, r, size, a))) ?? lerp(s.p, s.q, 0.5)
+    placed.push({ at, r, w: Math.abs(Math.cos(a)) * r * 2 + 3 }); label(l, at, a, size)
+  }
+  // Labels on panels: moved aside when they would sit on top of each other, but never off what they describe
+  const sheet = buildSheet(doc), loops = outlines(doc.segs.filter(s => s.kind === 'add' || s.kind === 'peel')).map(o => o.loop).sort((a, b) => a.length && b.length ? bounds(a).w * bounds(a).h - bounds(b).w * bounds(b).h : 0)
+  for (const m of doc.marks) {
+    const l = printable(markLabel(m)), patch = m.type === 'add' || m.type === 'peel', home = patch ? loops.find(o => inLoop(m.at, o)) : undefined, face = faceAt(sheet, m.at)
+    const inside = (p: Pt) => (patch ? !!home && inLoop(p, home) && loops.find(o => inLoop(p, o)) === home : !!face && faceAt(sheet, p) === face)
+    const same = (p: Pt) => [[0, 0], [0.5, 0], [-0.5, 0], [0, 0.5], [0, -0.5]].every(([x, y]) => inside([p[0] + x, p[1] + y])) // clear of the outline, whatever rounding does
+    const box = home ? bounds(home) : face ? bounds(face.loop.map(i => sheet.pts[i])) : { w: 99, h: 99 }, tall = box.h > box.w * 1.5, one = font.widthOfTextAtSize(l, 1)
+    const size = Math.max(1.2, Math.min(2.6, (Math.max(box.w, box.h) * 0.85) / one, Math.min(box.w, box.h) * 0.6)), w = one * size
+    const clear = (p: Pt) => placed.every(o => Math.abs(o.at[1] - p[1]) > (tall ? w / 2 : size) + 1.5 || Math.abs(o.at[0] - p[0]) > ((tall ? size : w) + o.w) / 2 + 3)
+    const steps = [0, 4, -4, 8, -8, 13, -13, 19, -19, 27, -27], spots = steps.flatMap(y => [0, 12, -12, 25, -25].map((x): Pt => [m.at[0] + (tall ? y : x), m.at[1] + (tall ? x : y)]))
+    const at = spots.find(p => same(p) && clear(p)) ?? m.at
+    placed.push({ at, r: w / 2, w: tall ? size : w }); label(l, at, tall ? Math.PI / 2 : 0, size)
+  }
+
+  // A label that ran off the page would lose letters on the way back in
+  const reach = labels.map(l => { const w = font.widthOfTextAtSize(l.s, l.size) / 2 + 2, h = l.size / 2 + 2, c = Math.abs(Math.cos(l.angle)), n = Math.abs(Math.sin(l.angle)); return { x: l.at[0], y: l.at[1], w: c * w + n * h, h: n * w + c * h } })
+  const left = Math.max(side, ...reach.map(l => b.x0 - l.x + l.w)), right = Math.max(side, ...reach.map(l => l.x + l.w - b.x1)), above = Math.max(side + 8, ...reach.map(l => l.y + l.h - b.y1)), below = Math.max(8, ...reach.map(l => b.y0 - l.y + l.h))
+  const W = Math.max(b.w + left + right, 215), H = b.h + above + foot + below, ox = (W - b.w - left - right) / 2 + left - b.x0, oy = foot + below - b.y0
   const page = pdf.addPage([pt(W), pt(H)]), move = (p: Pt): Pt => [p[0] + ox, p[1] + oy]
   const text = (s: string, x: number, y: number, size: number, f: PDFFont = font, on: PDFPage = page) => on.drawText(s, { x: pt(x), y: pt(y), size: pt(size), font: f, color: INK })
   /** Rules and legend samples are thin fills, never strokes, so they cannot be mistaken for the dieline. */
@@ -32,34 +63,13 @@ export async function writePdf(doc: Doc, title: string, views: { image: Uint8Arr
     for (const s of lines) if (!done.has(s)) drawPath([s], kind)
   }
 
-  const placed: { at: Pt; r: number; w: number }[] = []
-  /** Text centred exactly on a point: the reader matches labels by their centre. */
-  const label = (s: string, at: Pt, angle: number, size: number) => {
+  const paint = (s: string, at: Pt, angle: number, size: number) => {
     const w = font.widthOfTextAtSize(s, pt(size)), h = pt(size) * 0.7, c = Math.cos(angle), n = Math.sin(angle), pad = pt(0.5), [x, y] = move(at).map(pt)
     const corner = (u: number, v: number) => ({ x: x + u * c - v * n, y: y + u * n + v * c }), rotate = degrees((angle * 180) / Math.PI)
     page.drawRectangle({ ...corner(-w / 2 - pad, -h / 2 - pad), width: w + 2 * pad, height: h + 2 * pad, rotate, color: rgb(1, 1, 1) })
     page.drawText(s, { ...corner(-w / 2, -h / 2), size: pt(size), font, color: INK, rotate })
   }
-  for (const s of doc.segs.filter(s => isFold(s.kind))) {
-    const l = foldLabel(s)
-    if (!l) continue
-    let a = Math.atan2(s.q[1] - s.p[1], s.q[0] - s.p[0]); if (a > Math.PI / 2 + 0.01) a -= Math.PI; if (a <= -Math.PI / 2 + 0.01) a += Math.PI
-    const width = font.widthOfTextAtSize(l, 1), size = Math.max(0.8, Math.min(2.4, (dist(s.p, s.q) * 0.8) / width)) /* never the full length of its fold: touching labels read as one */, r = (width * size) / 2
-    const at = [0.5, 0.35, 0.65, 0.2, 0.8].map(t => lerp(s.p, s.q, t)).find(p => placed.every(o => dist(o.at, p) > o.r + r + size)) ?? lerp(s.p, s.q, 0.5)
-    placed.push({ at, r, w: Math.abs(Math.cos(a)) * r * 2 + 3 }); label(l, at, a, size)
-  }
-  // Labels on panels: moved aside when they would sit on top of each other, but never off what they describe
-  const sheet = buildSheet(doc), loops = outlines(doc.segs.filter(s => s.kind === 'add' || s.kind === 'peel')).map(o => o.loop).sort((a, b) => a.length && b.length ? bounds(a).w * bounds(a).h - bounds(b).w * bounds(b).h : 0)
-  for (const m of doc.marks) {
-    const l = printable(markLabel(m)), patch = m.type === 'add' || m.type === 'peel', home = patch ? loops.find(o => inLoop(m.at, o)) : undefined, face = faceAt(sheet, m.at)
-    const same = (p: Pt) => (patch ? !!home && inLoop(p, home) && loops.find(o => inLoop(p, o)) === home : !!face && faceAt(sheet, p) === face)
-    const box = home ? bounds(home) : face ? bounds(face.loop.map(i => sheet.pts[i])) : { w: 99, h: 99 }, tall = box.h > box.w * 1.5, one = font.widthOfTextAtSize(l, 1)
-    const size = Math.max(1.2, Math.min(2.6, (Math.max(box.w, box.h) * 0.85) / one, Math.min(box.w, box.h) * 0.6)), w = one * size
-    const clear = (p: Pt) => placed.every(o => Math.abs(o.at[1] - p[1]) > (tall ? w / 2 : size) + 1.5 || Math.abs(o.at[0] - p[0]) > ((tall ? size : w) + o.w) / 2 + 3)
-    const steps = [0, 4, -4, 8, -8, 13, -13, 19, -19, 27, -27], spots = steps.flatMap(y => [0, 12, -12, 25, -25].map((x): Pt => [m.at[0] + (tall ? y : x), m.at[1] + (tall ? x : y)]))
-    const at = spots.find(p => same(p) && clear(p)) ?? m.at
-    placed.push({ at, r: w / 2, w: tall ? size : w }); label(l, at, tall ? Math.PI / 2 : 0, size)
-  }
+  for (const l of labels) paint(l.s, l.at, l.angle, l.size)
 
   // Overall size
   const x0 = b.x0 + ox, y0 = b.y0 + oy, dim = (s: string, x: number, y: number, turn = false) => { const w = font.widthOfTextAtSize(s, pt(2.6)); page.drawText(s, { x: pt(x) - (turn ? 0 : w / 2), y: pt(y) - (turn ? w / 2 : 0), size: pt(2.6), font, color: INK, rotate: degrees(turn ? 90 : 0) }) }
