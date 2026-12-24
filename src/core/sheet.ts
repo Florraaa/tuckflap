@@ -188,6 +188,13 @@ export function inLine(s: Sheet, a: Hinge, b: Hinge) {
   return [b.u, b.v].every(v => Math.abs((q[0] - p[0]) * (s.pts[v][1] - p[1]) - (q[1] - p[1]) * (s.pts[v][0] - p[0])) / l < Math.max(SNAP, dist(p, s.pts[v]) * 0.002))
 }
 
+/** A fold broken by a hole or notch is several lines but one hinge: the given lines and every fold in line with them between the same panels. */
+export function wholeFolds(s: Sheet, ids: Set<number>): Set<number> {
+  const out = new Set(ids), own = s.hinges.filter(h => isFold(h.seg.kind))
+  for (const h of own) if (ids.has(h.seg.id)) for (const o of own) if (Math.min(o.a, o.b) === Math.min(h.a, h.b) && Math.max(o.a, o.b) === Math.max(h.a, h.b) && inLine(s, h, o)) out.add(o.seg.id)
+  return out
+}
+
 /** Drop slits (a-b-a) from a loop so it can be filled. */
 function despike(loop: number[]) {
   const l = [...loop]

@@ -6,7 +6,7 @@ import { outlines, type Patch } from '../core/layers'
 import { MATERIALS, addMaterial, type Material } from '../core/materials'
 import { production } from '../core/production'
 import type { Raw, Role, StyleRow } from '../core/interpret'
-import { buildSheet, closeGaps, faceAt, inLoop, splitAtCrossings, type Sheet } from '../core/sheet'
+import { buildSheet, closeGaps, faceAt, inLoop, splitAtCrossings, wholeFolds, type Sheet } from '../core/sheet'
 import { TEMPLATES, type Spec } from '../core/templates'
 import { bounds, dist, emptyDoc, isBoard, isFold, mapSeg, newId, segPoints, type Doc, type Kind, type Mark, type Pt, type Seg, type V3 } from '../core/types'
 
@@ -118,9 +118,11 @@ export function fromTemplate(id: string, spec: Spec, keep = false) {
 }
 
 export const patchSegs = (ids: Set<number>, f: (s: Seg) => Seg) => commit({ ...state.doc, segs: state.doc.segs.map(s => (ids.has(s.id) ? f(s) : s)) })
+/** Change the selected folds, all pieces of each. */
+export const patchFolds = (f: (s: Seg) => Seg) => patchSegs(wholeFolds(state.sheet, state.sel), s => (isFold(s.kind) ? f(s) : s))
 export function setKind(kind: Kind) {
   set({ kind })
-  if (state.doc.segs.some(s => state.sel.has(s.id))) patchSegs(state.sel, s => { const { angle, step, method, ...rest } = s; return isFold(kind) ? { ...s, kind } : { ...rest, kind } })
+  if (state.doc.segs.some(s => state.sel.has(s.id))) patchSegs(isFold(kind) ? wholeFolds(state.sheet, state.sel) : state.sel, s => { const { angle, step, method, ...rest } = s; return isFold(kind) ? { ...s, kind } : { ...rest, kind } })
 }
 export function remove() {
   if (!state.sel.size) return

@@ -11,7 +11,7 @@ import { onChanged, openFile, reload, safeToReplace, setRole } from './files'
 import { chains, faceAt } from '../core/sheet'
 import { Sheet2D } from './Sheet2D'
 import { stage } from './stage'
-import { DEFAULT_SPEC, commit, corner, cover, dropDraft, editPatch, fillet, fromTemplate, get, load, lostDraft, moveBy, offsetCopy, panelMark, patchSegs, pickedPatch, placePart, remove, resizePatch, run, saveMaterial, scaleAll, selectPatch, set, setKind, subscribe, toast, use, type Board, type Tool } from './store'
+import { DEFAULT_SPEC, commit, corner, cover, dropDraft, editPatch, fillet, fromTemplate, get, load, lostDraft, moveBy, offsetCopy, panelMark, patchFolds, patchSegs, pickedPatch, placePart, remove, resizePatch, run, saveMaterial, scaleAll, selectPatch, set, setKind, subscribe, toast, use, type Board, type Tool } from './store'
 
 const KINDS: Kind[] = ['cut', 'valley', 'mountain', 'perf', 'add', 'peel']
 const fix = (v: number) => String(+v.toFixed(2))
@@ -69,10 +69,10 @@ function SelectionPanel() {
     <Section title={segs.length ? `${segs.length} line${segs.length > 1 ? 's' : ''} selected` : 'Line style'}>
       <div className="kinds">{KINDS.map((k, i) => <button key={k} className={now === k ? 'on' : ''} onClick={() => setKind(k)} title={`${STYLE[k].hint} (${i + 1})`}><Line kind={k} />{STYLE[k].label}</button>)}</div>
       {folds.length > 0 && <>
-        <div className="row2"><Num label="Fold angle" unit="°" value={angle} placeholder="mixed" min={0} max={180} step={5} onChange={a => patchSegs(sel, s => (isFold(s.kind) ? { ...s, angle: a } : s))} /><Num label="Fold order" unit="" value={step} placeholder="auto" min={1} max={99} onChange={v => patchSegs(sel, s => (isFold(s.kind) ? { ...s, step: Math.round(v) } : s))} /></div>
-        <input type="range" min={0} max={180} step={5} value={angle ?? 90} aria-label="Fold angle" onChange={e => patchSegs(sel, s => (isFold(s.kind) ? { ...s, angle: +e.target.value } : s))} />
-        <Choice<Method | undefined> label="Made by" value={same(folds.map(s => s.method))} options={[[undefined, 'Crease'], ['halfcut', 'Half cut'], ['vgroove', 'V groove']]} onPick={m => patchSegs(sel, ({ method: _, ...s }) => (m && isFold(s.kind) ? { ...s, method: m } : s))} />
-        {folds.some(s => s.step !== undefined) && <button className="link" onClick={() => patchSegs(sel, ({ step: _, ...s }) => s)}>Use automatic order</button>}
+        <div className="row2"><Num label="Fold angle" unit="°" value={angle} placeholder="mixed" min={0} max={180} step={5} onChange={a => patchFolds(s => ({ ...s, angle: a }))} /><Num label="Fold order" unit="" value={step} placeholder="auto" min={1} max={99} onChange={v => patchFolds(s => ({ ...s, step: Math.round(v) }))} /></div>
+        <input type="range" min={0} max={180} step={5} value={angle ?? 90} aria-label="Fold angle" onChange={e => patchFolds(s => ({ ...s, angle: +e.target.value }))} />
+        <Choice<Method | undefined> label="Made by" value={same(folds.map(s => s.method))} options={[[undefined, 'Crease'], ['halfcut', 'Half cut'], ['vgroove', 'V groove']]} onPick={m => patchFolds(({ method: _, ...s }) => (m ? { ...s, method: m } : s))} />
+        {folds.some(s => s.step !== undefined) && <button className="link" onClick={() => patchFolds(({ step: _, ...s }) => s)}>Use automatic order</button>}
       </>}
       {one && <div className="row2"><Num label="Length" value={dist(one.p, one.q)} min={0.1} step={1} onChange={l => { const k = l / dist(one.p, one.q); patchSegs(sel, s => ({ ...s, q: [s.p[0] + (s.q[0] - s.p[0]) * k, s.p[1] + (s.q[1] - s.p[1]) * k] })) }} /><Num label="True length" value={real} placeholder="rescale" min={0.1} onChange={v => { setReal(v); scaleAll(v / dist(one.p, one.q)) }} /></div>}
       {one && <p className="hint">Length changes this line. True length rescales the whole drawing, for files that were not drawn 1:1.</p>}

@@ -1,7 +1,7 @@
 import { Vector3 } from 'three'
 import { describe, expect, test } from 'vitest'
 import { inspect, lift, plan as planOf, pose } from '../src/core/fold'
-import { buildSheet, closeGaps, splitAtCrossings } from '../src/core/sheet'
+import { buildSheet, closeGaps, splitAtCrossings, wholeFolds } from '../src/core/sheet'
 import { carry, follows } from '../src/core/carry'
 import { ITEMS, clearOfHoles, coverPanel, punch, shape } from '../src/core/extras'
 import { TEMPLATES, type Spec } from '../src/core/templates'
@@ -230,4 +230,11 @@ test('a piece set into a peeled area rests on its floor', () => {
 test('a panel torn off before folding is left out of the checks', () => {
   const doc = (step: number) => ({ ...emptyDoc(), board: 1, segs: [...box(0, 0, 100, 50), line('perf', [80, 0], [80, 50]), line('valley', [60, 0], [60, 50], { step: 2 })], marks: [mark('tear', [90, 25], { step })] })
   expect(run(doc(1)).report.size[2]).toBeCloseTo(20.5); expect(run(doc(9)).report.size[2]).toBeCloseTo(40.5)
+})
+
+test('a fold broken by a hole is edited as one', () => {
+  const doc = { ...emptyDoc(), segs: [...box(0, 0, 100, 50), line('valley', [60, 0], [60, 50]), line('valley', [30, 0], [30, 50])] }, sheet = buildSheet(doc)
+  const segs = punch(doc.segs, sheet, shape(doc, sheet, { id: 'hole', w: 8, h: 8, turned: false, side: 'inside' }, [60, 25]).cut[0]), pieces = segs.filter(s => s.kind === 'valley' && s.p[0] === 60)
+  expect(pieces.length).toBe(2)
+  for (const p of pieces) expect([...wholeFolds(buildSheet({ ...doc, segs }), new Set([p.id]))].sort()).toEqual(pieces.map(p => p.id).sort())
 })
