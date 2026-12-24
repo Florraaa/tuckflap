@@ -192,7 +192,7 @@ export function toggleMark(type: 'base' | 'glue', face: number, at: Pt) {
   if (type === 'glue') return panelMark('glue', face, sheet.faces[face].glue ? null : {}, at)
   if (part.mark && faceAt(sheet, part.mark.at)?.id === face) return
   const old = part.mark // one base per part; its placement carries over
-  commit({ ...doc, marks: [...doc.marks.filter(m => m !== old), { ...old, id: newId(), type: 'base', at }] })
+  commit({ ...doc, marks: [...doc.marks.filter(m => m !== old), { id: newId(), ...old, type: 'base', at }] })
 }
 
 export const baseCentre = (s: Sheet): Pt => { const p = s.parts[0], b = bounds(p ? s.faces[p.base].loop.map(i => s.pts[i]) : s.pts.length ? s.pts : [[0, 0]]); return [b.cx, b.cy] }

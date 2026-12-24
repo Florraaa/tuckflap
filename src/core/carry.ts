@@ -1,6 +1,6 @@
 import { buildLayers, type Layers } from './layers'
 import { buildSheet, faceAt, type Sheet } from './sheet'
-import { bounds, isBoard, isFold, mapSeg, type Doc, type Pt } from './types'
+import { bounds, dist, isBoard, isFold, mapSeg, type Doc, type Mark, type Pt, type V3 } from './types'
 
 /** True while every template line is where it was, and any extra fold belongs to an added piece. */
 export function follows(doc: Doc, made: Doc, layers: Layers): boolean {
@@ -10,7 +10,8 @@ export function follows(doc: Doc, made: Doc, layers: Layers): boolean {
 
 /**
  * Rebuild a template at another size and keep what the user put on it. Pieces that span most of a panel stretch with
- * it and keep their margins; smaller ones keep their size and their relative position.
+ * it and keep their margins; smaller ones keep their size and their relative position. Changed line kinds, glue marks and
+ * assembly settings stay as the user left them.
  * Returns null when the new version has different panels.
  */
 export function carry(doc: Doc, made: Doc, next: Doc): Doc | null {
@@ -34,9 +35,17 @@ export function carry(doc: Doc, made: Doc, next: Doc): Doc | null {
   const { patches, hinges } = buildLayers(doc, old), moved = new Map<number, (p: Pt) => Pt>(), madeMarks = new Set(made.marks.map(m => m.id))
   for (const p of patches) { if (!p.faces.length) continue; const f = mover(p.faces[0], bounds(p.outer)); for (const i of p.segs) moved.set(i, f); if (p.mark) moved.set(p.mark.id, mover(p.faces[0], bounds(p.outer), true)); for (const h of hinges) if (patches[h.patch] === p) moved.set(h.seg.id, f) }
   const marks = doc.marks.filter(m => !madeMarks.has(m.id)).map(m => { const f = faceAt(old, m.at)?.id, go = moved.get(m.id) ?? (f === undefined ? undefined : mover(f)); return go ? { ...m, at: go(m.at) } : m })
+  const here = new Map(doc.marks.map(m => [m.id, m])), same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b)
+  const template = next.marks.flatMap((n, i): Mark[] => {
+    const o = made.marks[i], u = o && here.get(o.id)
+    if (!u) return o ? [] : [n]
+    const f = dist(u.at, o.at) > 0.01 ? faceAt(old, u.at)?.id : undefined, zero: V3 = [0, 0, 0]
+    return [{ ...n, ...(f !== undefined && { at: mover(f)(u.at) }), ...(!same(u.rot, o.rot) && { rot: u.rot }), ...(u.via !== o.via && { via: u.via }), ...(u.step !== o.step && { step: u.step }),
+      ...(!same(u.pos ?? zero, o.pos ?? zero) && { pos: (n.pos ?? zero).map((v, k) => v + (u.pos ?? zero)[k] - (o.pos ?? zero)[k]) as V3 }) }]
+  })
   return {
     ...next, grain: doc.grain,
-    segs: [...next.segs.map((s, i) => { const u = board[i], o = made.segs[i]; return isFold(u.kind) && (u.kind !== o.kind || u.angle !== o.angle || u.step !== o.step || u.method !== o.method) ? { ...s, kind: u.kind, angle: u.angle, step: u.step, method: u.method } : s }), ...doc.segs.filter(s => !own.has(s.id)).map(s => { const go = moved.get(s.id); return go ? mapSeg(s, go) : s })],
-    marks: [...next.marks, ...marks],
+    segs: [...next.segs.map((s, i) => { const u = board[i], o = made.segs[i]; return u.kind !== o.kind || (isFold(u.kind) && (u.angle !== o.angle || u.step !== o.step || u.method !== o.method)) ? { ...s, kind: u.kind, angle: u.angle, step: u.step, method: u.method } : s }), ...doc.segs.filter(s => !own.has(s.id)).map(s => { const go = moved.get(s.id); return go ? mapSeg(s, go) : s })],
+    marks: [...template, ...marks],
   }
 }

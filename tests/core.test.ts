@@ -265,3 +265,11 @@ test('covers and strips keep their material when a template shrinks', () => {
     }
   }
 })
+
+test('resizing a template keeps assembly settings, perforations and removed glue marks', () => {
+  const made = template('lidbox'), lid = made.marks.filter(m => m.type === 'base')[1], fold = made.segs.find(s => s.kind === 'valley')!, glue = made.marks.find(m => m.type === 'glue')!
+  const doc = { ...made, segs: made.segs.map(s => (s === fold ? { id: s.id, kind: 'perf' as const, p: s.p, q: s.q } : s)), marks: made.marks.filter(m => m !== glue).map(m => (m === lid ? { ...m, pos: [lid.pos![0], lid.pos![1], lid.pos![2] + 20] as [number, number, number], via: 'x' as const } : m)) }
+  const next = template('lidbox', { block: [120, 80, 40] }), got = carry(doc, made, next)!, now = got.marks.filter(m => m.type === 'base')[1], plain = next.marks.filter(m => m.type === 'base')[1]
+  expect([now.via, now.pos![2] - plain.pos![2], now.rot]).toEqual(['x', 20, plain.rot]); expect(got.segs.filter(s => s.kind === 'perf').length).toBe(1); expect(got.marks.length).toBe(next.marks.length - 1)
+  expect(carry(made, made, next)).toEqual({ ...next, grain: undefined })
+})
