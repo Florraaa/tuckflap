@@ -297,7 +297,7 @@ test('walls and a lid grown from a base panel fit the block exactly', () => {
 
 test('panels are not grown over board that is already there', () => {
   const doc = { ...emptyDoc(), segs: [...box(0, 0, 60, 60), ...box(80, 0, 140, 60)] }, r = addPanels(doc, buildSheet(doc), new Set([doc.segs[1].id, doc.segs[0].id]), 30)
-  expect([r.ends.length, r.skipped]).toEqual([1, 1]); expect(freeEdges({ ...doc, segs: [...doc.segs, line('cut', [30, 0], [30, 60])] }, buildSheet({ ...doc, segs: [...doc.segs, line('cut', [30, 0], [30, 60])] }), new Set(doc.segs.map(s => s.id))).length).toBe(8)
+  expect([r.ends.length, r.skipped]).toEqual([1, 1]); expect(freeEdges({ ...doc, segs: [...doc.segs, line('cut', [30, 0], [30, 60])] }, buildSheet({ ...doc, segs: [...doc.segs, line('cut', [30, 0], [30, 60])] }), new Set(doc.segs.map(s => s.id))).length).toBe(10) // the cut makes two panels of one
 })
 
 test('walls leave the room the base was made with', () => {
@@ -337,4 +337,14 @@ test('a page border around a card with a window on its fold leaves the card a pa
 test('the label of a frame stays on its rim when the template grows', () => {
   const made = template('tray'), [x, y] = made.marks.find(m => m.type === 'base')!.at, frame = [...plate('add', [x, y], 90, 70), ...plate('add', [x, y], 70, 50)], doc = { ...made, segs: [...made.segs, ...frame], marks: [...made.marks, mark('add', [x - 40, y], { material: 'Foam', t: 3 })] }
   const p = run(carry(doc, made, template('tray', { block: [200, 160, 30] }))!).plan.layers.patches; expect(p.map(p => [p.material.name, p.holes.length])).toEqual([['Foam', 1]])
+})
+
+test('walls: one per panel along a long edge, none across each other, and the base stays the base', () => {
+  const grow = (segs: ReturnType<typeof line>[], pick: (s: ReturnType<typeof line>) => boolean, length: number, block: [number, number, number] = [40, 40, 30]) => { const doc: Doc = { ...emptyDoc(), block, segs }, r = addPanels(doc, buildSheet(doc), new Set(segs.filter(pick).map(s => s.id)), length); return { ...r, ...run(r.doc) } }
+  const strip = [...box(0, 0, 120, 60), line('valley', [30, 0], [30, 60]), line('valley', [90, 0], [90, 60])], a = grow(strip, s => s === strip[2], 30)
+  expect([a.ends.length, a.skipped, a.sheet.faces.length, a.sheet.loose.length, a.sheet.idle.length]).toEqual([3, 0, 6, 0, 0]); expect(a.sheet.faces[a.sheet.parts[0].base].area).toBeCloseTo(3600)
+  const hole = box(50, 40, 100, 90), w = grow([...box(0, 0, 150, 130), ...hole], s => hole.includes(s), 31.75); expect(w.ends.length + w.skipped).toBe(4); expect(w.ends.length).toBe(1); expect([w.sheet.parts.length, w.sheet.loose.length, w.report.clashes.length]).toEqual([1, 0, 0])
+  const flaps = grow([...box(0, 0, 150, 130), ...hole], s => hole.includes(s), 20); expect(flaps.sheet.parts.length).toBe(1); expect(flaps.sheet.loose).toEqual([])
+  const tall = box(0, 0, 63.5, 63.5), t = grow(tall, () => true, 151.75, [60, 60, 150]); expect(Object.values(t.report.clearance).slice(0, 4).map(v => +v!.toFixed(2))).toEqual([1, 1, 1, 1]); expect(t.report.size[2]).toBeCloseTo(152.5)
+  const d: Doc = { ...emptyDoc(), board: 0.4, block: [58, 11, 29] }, base = { ...d, ...basePanel(d, 0) }, s = buildSheet(base); expect(suggest(base, s, freeEdges(base, s, new Set(base.segs.map(x => x.id)))[0])).toBeCloseTo(29.2)
 })

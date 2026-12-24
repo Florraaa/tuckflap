@@ -268,7 +268,7 @@ export function growPanels(length: number) {
 /** A new sheet holding just the panel the block stands on, its edges selected and ready for walls. */
 export function startWithBase(spec: Spec) {
   const doc = { ...emptyDoc(), block: spec.block, board: spec.board, material: spec.material ?? 'E-flute' }, b = basePanel(doc, spec.clearance)
-  load({ ...doc, ...b }, { name: 'Untitled box', dirty: true, sel: new Set(b.segs.map(s => s.id)) })
+  load({ ...doc, ...b }, { name: 'Untitled box', dirty: true, showBlock: true, sel: new Set(b.segs.map(s => s.id)) })
 }
 
 /** Change where a part sits in the finished pack. */
