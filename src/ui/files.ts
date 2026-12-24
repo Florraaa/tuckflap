@@ -47,7 +47,7 @@ function understand(raw: Raw, roles: Record<string, Role>) {
 }
 const remembered = (): Record<string, Role> => { try { return JSON.parse(localStorage.getItem('roles') ?? '{}') } catch { return {} } }
 /** Answers given earlier about line styles. A file that follows the rules takes them only for styles the rules leave open. */
-const answers = (rules: boolean) => Object.fromEntries(Object.entries(remembered()).filter(([key]) => { const [color, dash, ...layer] = key.split('|'); return !rules || classify(color, dash ? dash.split(' ').map(Number) : [], layer.join('|')).unsure }))
+const answers = (rules: boolean, more: Record<string, Role> = {}) => Object.fromEntries(Object.entries({ ...remembered(), ...more }).filter(([key]) => { const [color, dash, ...layer] = key.split('|'); return !rules || classify(color, dash ? dash.split(' ').map(Number) : [], layer.join('|')).unsure }))
 
 export async function safeToReplace() { return !get().dirty || (await desk().ask('Discard unsaved changes?', `“${get().name}” has changes that are not saved.`, ['Discard', 'Cancel'])) === 0 }
 
@@ -83,7 +83,7 @@ export async function reload(tries = 4): Promise<void> {
     const { raw, ours, rules } = await parse(file)
     if (get().session !== session) return
     if (get().doc !== seen) return set({ stale: true, foreign: true }) // edited while the file was being read
-    const { doc, patch } = understand(raw, { ...answers(rules), ...get().roles })
+    const { doc, patch } = understand(raw, answers(rules, get().roles))
     load(doc, { ...patch, file, name: base(file), foreign: !ours, fit, dialog: get().dialog, ...foldedAs() })
     toast('Reloaded from disk.')
   } catch (e) {
@@ -99,8 +99,10 @@ export function setRole(key: string, role: Role) {
   if (!s.raw) return
   const roles = { ...s.roles, [key]: role }
   localStorage.setItem('roles', JSON.stringify({ ...remembered(), [key]: role }))
-  const { doc, patch } = understand(s.raw, roles), { board, material, grain, block, blockPos } = s.doc // numbers changed since opening stay
-  load({ ...doc, board, material, grain, block, blockPos }, { ...patch, file: s.file, name: s.name, foreign: s.foreign, fit: s.fit, dirty: true, ...foldedAs() })
+  const was = understand(s.raw, s.roles).doc, { doc, patch } = understand(s.raw, roles)
+  // Numbers changed since opening stay; the rest is read afresh, as a label may now describe one part only
+  for (const k of ['board', 'material', 'grain', 'block', 'blockPos'] as const) if (JSON.stringify(s.doc[k]) !== JSON.stringify(was[k])) Object.assign(doc, { [k]: s.doc[k] })
+  load(doc, { ...patch, file: s.file, name: s.name, foreign: s.foreign, fit: s.fit, dirty: true, ...foldedAs() })
 }
 
 export async function save(as = false): Promise<boolean> {
@@ -121,7 +123,7 @@ export async function save(as = false): Promise<boolean> {
     ownWrite = Date.now()
     if (get().session !== session) return true // another drawing was opened meanwhile
     // Edits made while the file was being written stay marked as unsaved
-    set({ file, name: base(file), foreign: false, stale: false, roles: {}, dirty: get().doc !== doc })
+    set({ file, name: base(file), foreign: false, stale: false, dirty: get().doc !== doc })
     if (!get().dirty) dropDraft()
     await desk().watch(file)
     const odd = unprintable(doc)

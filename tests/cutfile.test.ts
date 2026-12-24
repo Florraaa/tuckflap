@@ -68,3 +68,10 @@ test('DXF entities mirrored in CAD land where they were drawn, and print layouts
   expect(dxf(0, 'ELLIPSE', 8, 0, 10, 0, 20, 0, 11, 20, 21, 0, 40, 0.5, 41, 0, 42, Math.PI / 2, 230, -1)).toEqual([[[20, 0], [0, -10]]])
   expect(dxf(0, 'LINE', 8, 0, 67, 1, 10, 0, 20, 0, 11, 9, 21, 9, 0, 'LINE', 8, 0, 10, 1, 20, 1, 11, 2, 21, 2)).toEqual([[[1, 1], [2, 2]]])
 })
+
+test('an S-shaped crease stays flat through DXF', () => {
+  for (const c of [[[20, 20], [40, -20]], [[10, 30], [55, -8]]] as [Pt, Pt][]) {
+    const doc = { ...emptyDoc(), segs: [...plate('cut', [30, 0], 60, 120), { id: newId(), kind: 'valley' as const, p: [0, 0] as Pt, q: [60, 0] as Pt, c }] }, back = interpret(readDxf(writeDxf(doc, planOf(doc, buildSheet(doc)).layers))).doc
+    expect(back.segs.filter(s => s.kind === 'valley').every(s => s.c)).toBe(true); expect(tell(back).size).toEqual([60, 120, 1.5])
+  }
+})

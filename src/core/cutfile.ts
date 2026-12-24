@@ -3,7 +3,7 @@ import { blockLabel, boardLabel, foldLabel, markLabel } from './interpret'
 import type { Layers } from './layers'
 import { layOut, pieceFolds } from './production'
 import { buildSheet, chains, trimCuts } from './sheet'
-import { STYLE, bounds, flatten, isFold, lerp, segPoints, type Doc, type Pt, type Seg } from './types'
+import { STYLE, bounds, dist, flatten, isFold, lerp, segPoints, type Doc, type Pt, type Seg } from './types'
 
 /**
  * Cutting files. The board and the extra pieces are separate: outlines of glued-on pieces appear on the board only on
@@ -48,7 +48,7 @@ export function writeDxf(doc: Doc, layers: Layers): string {
     if (c.length === 1 && c[0].c && isFold(c[0].kind)) { // arcs, so that a curved crease does not come back as many straight ones
       const s = c[0], q = flatten(s, 0.3), m = q.length - 1, way = (t: number) => { const u = 1 - t, [a, b, d, e] = segPoints(s), g = (k: number) => u * u * (b[k] - a[k]) + 2 * u * t * (d[k] - b[k]) + t * t * (e[k] - d[k]); return Math.atan2(g(1), g(0)) }
       put(0, 'POLYLINE', 8, l.name, 66, 1, 10, '0.0', 20, '0.0', 30, '0.0', 70, 0)
-      q.forEach((v, i) => { const turn = i < m ? way(Math.min(0.9999, (i + 1) / m)) - way(Math.max(0.0001, i / m)) : 0; put(0, 'VERTEX', 8, l.name, 10, n(v[0]), 20, n(v[1]), 30, '0.0', 42, Math.tan(Math.atan2(Math.sin(turn), Math.cos(turn)) / 4).toFixed(6)) })
+      q.forEach((v, i) => { const turn = i < m ? way(Math.min(0.9999, (i + 1) / m)) - way(Math.max(0.0001, i / m)) : 0; const bulge = Math.tan(Math.atan2(Math.sin(turn), Math.cos(turn)) / 4), least = i < m ? 0.04 / dist(v, q[i + 1]) : 0; put(0, 'VERTEX', 8, l.name, 10, n(v[0]), 20, n(v[1]), 30, '0.0', 42, (Math.abs(bulge) < least ? (bulge < 0 ? -least : least) : bulge).toFixed(6)) }) // never quite straight, or that stretch would come back as a working fold
       put(0, 'SEQEND', 8, l.name); continue
     }
     const { p, closed } = path(c)

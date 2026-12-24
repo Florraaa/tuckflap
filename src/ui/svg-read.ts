@@ -41,7 +41,7 @@ export function readSvg(source: string): Raw {
       const id = (u.getAttribute('href') ?? u.getAttribute('xlink:href') ?? '').slice(1), from = id && svg.querySelector(`[id="${CSS.escape(id)}"]`), g = document.createElementNS(svg.namespaceURI, 'g')
       for (const a of u.attributes) if (!/^(x|y|width|height|href|xlink:href)$/.test(a.name)) g.setAttribute(a.name, a.value)
       g.setAttribute('transform', `${u.getAttribute('transform') ?? ''} translate(${n(u, 'x')} ${n(u, 'y')})`)
-      if (from && !from.contains(u)) { const copy = from.cloneNode(true) as Element; copy.removeAttribute('id'); g.append(...(from.tagName === 'symbol' ? copy.childNodes : [copy])) }
+      if (from && !from.contains(u)) { const copy = from.cloneNode(true) as Element; copy.setAttribute('data-layer', copy.id); copy.removeAttribute('id'); g.append(...(from.tagName === 'symbol' ? copy.childNodes : [copy])) }
       u.replaceWith(g)
     }
     /** The layer an element is on, or null when it or a layer around it is hidden. A name the rules know wins over a nearer one they don't. */
@@ -49,7 +49,7 @@ export function readSvg(source: string): Raw {
       const names: string[] = []
       for (let g: Element | null = e; g && g !== svg; g = g.parentElement) {
         if (getComputedStyle(g).display === 'none') return null
-        const name = g.tagName === 'g' && (g.getAttribute('inkscape:label') ?? g.id.replace(/_x([0-9A-F]{2})_/g, (_, h) => String.fromCharCode(parseInt(h, 16))).replace(/_/g, ' ')); if (name) names.push(name)
+        const name = g.tagName === 'g' && (g.getAttribute('inkscape:label') ?? (g.id || g.getAttribute('data-layer') || '').replace(/_x([0-9A-F]{2})_/g, (_, h) => String.fromCharCode(parseInt(h, 16))).replace(/_/g, ' ')); if (name) names.push(name)
       }
       return getComputedStyle(e).visibility !== 'visible' ? null : names.find(l => !classify('#ffff00', [], l).unsure) ?? names[0] ?? ''
     }

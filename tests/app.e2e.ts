@@ -192,6 +192,8 @@ test.concurrent('answers about another house style leave the app’s own files a
   await page.click('dialog >> text=Blank sheet'); await answer(house); await menu('open'); await page.locator('text=Lines in this file').waitFor()
   await page.getByLabel('Meaning of #ff0000 line').selectOption('cut'); await page.getByLabel('Meaning of #000000 line').selectOption('valley'); expect(await side(page)).toContain('2 panels, 1 folds')
   await answer(join(dir, 'house.pdf')); await menu('save'); await toast(page, /Saved house/)
+  // One more answer after saving keeps the earlier ones
+  await page.getByLabel('Meaning of #000000 line').selectOption('mountain'); await page.waitForTimeout(100); expect(await page.getByLabel('Meaning of #ff0000 line').inputValue()).toBe('cut'); expect(await side(page)).toContain('2 panels, 1 folds'); await page.getByLabel('Meaning of #000000 line').selectOption('valley'); await menu('save'); await toast(page, /Saved house/); await page.waitForTimeout(300)
   for (const f of [join(dir, 'house.pdf'), own]) { await answer(f); await menu('open'); await page.waitForTimeout(500); expect(await page.getByLabel('Meaning of #000000 line').inputValue()).toBe('cut'); expect(await side(page)).not.toContain('edge to edge') }
   expect(errors).toEqual([]); await app.close()
 })
@@ -232,7 +234,7 @@ test.concurrent('SVG units, hidden layers, Inkscape layer names and clones', opt
   const all: [string, string, RegExp][] = [
     ['px', edge + fold, size], ['hidden', `${edge}${fold}<g style="display:none"><path d="M20 0v50" stroke="#00f" stroke-dasharray="3 1.5"/><text x="48" y="20" font-size="4">30°</text></g><g visibility="hidden"><path d="M30 0v50" stroke="#000"/></g>`, size],
     ['inkscape', `${edge}<g xmlns:inkscape="http://www.inkscape.org/namespaces/inkscape" id="layer1" inkscape:label="Valley"><g id="g12"><path d="M50 0v50" stroke="#000"/></g></g><g id="layer2" inkscape:label="Guides" xmlns:inkscape="http://www.inkscape.org/namespaces/inkscape"><path d="M20 0v50" stroke="#000"/></g>`, size],
-    ['clone', `<defs><g id="half"><path d="M0 0H50M0 50H50" stroke="#000"/></g></defs><use href="#half"/><use href="#half" x="50"/><path d="M0 0V50M100 0V50" stroke="#000"/>${fold}`, size]]
+    ['clone', `<defs><g id="half"><path d="M0 0H50M0 50H50" stroke="#000"/></g></defs><use href="#half"/><use href="#half" x="50"/><path d="M0 0V50M100 0V50" stroke="#000"/>${fold}`, size], ['cloned layer', `${edge}<defs><g id="Valley"><path d="M50 0v50" stroke="#000"/></g></defs><use href="#Valley"/>`, size]]
   for (const [name, body, want] of all) { const f = join(dir, `${name}.svg`); writeFileSync(f, `<svg xmlns="http://www.w3.org/2000/svg" width="377.953px" height="188.976" viewBox="0 0 100 50"><g fill="none">${body}</g></svg>`); await answer(f); await menu('open'); await page.waitForFunction((n: string) => document.querySelector('.doc b')!.textContent === n, name); await page.waitForTimeout(100); expect([name, await side(page)]).toEqual([name, expect.stringMatching(want)]) }
   expect(errors).toEqual([]); await app.close()
 })
