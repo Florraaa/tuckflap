@@ -60,3 +60,11 @@ test("a seal's fold is a position mark, not a crease in the board", () => {
   expect(count('CREASE_VALLEY')).toBe(box().segs.filter(s => s.kind === 'valley').length); expect(count('PLACEMENT_VALLEY')).toBe(1); expect(production(doc, buildSheet(doc), layers(doc)).fold).toBeCloseTo(plain)
   expect(tell(interpret(raw).doc)).toEqual(tell(doc)); expect(writeSvg(doc, layers(doc))).toContain('id="PLACEMENT_VALLEY"')
 })
+
+test('DXF entities mirrored in CAD land where they were drawn, and print layouts are skipped', () => {
+  const dxf = (...e: (string | number)[]) => readDxf(['0', 'SECTION', '2', 'ENTITIES', ...e, '0', 'ENDSEC', '0', 'EOF'].join('\n')).strokes.flatMap(s => s.pieces).map(p => [p[0], p[p.length - 1]].map(q => q.map(v => Math.round(v * 100) / 100 + 0)))
+  expect(dxf(0, 'ARC', 8, 0, 10, -50, 20, 20, 40, 10, 50, 0, 51, 90, 230, -1)).toEqual([[[40, 20], [50, 30]]])
+  expect(dxf(0, 'LWPOLYLINE', 8, 0, 70, 0, 10, -10, 20, 0, 10, -30, 20, 5, 230, -1)).toEqual([[[10, 0], [30, 5]]])
+  expect(dxf(0, 'ELLIPSE', 8, 0, 10, 0, 20, 0, 11, 20, 21, 0, 40, 0.5, 41, 0, 42, Math.PI / 2, 230, -1)).toEqual([[[20, 0], [0, -10]]])
+  expect(dxf(0, 'LINE', 8, 0, 67, 1, 10, 0, 20, 0, 11, 9, 21, 9, 0, 'LINE', 8, 0, 10, 1, 20, 1, 11, 2, 21, 2)).toEqual([[[1, 1], [2, 2]]])
+})

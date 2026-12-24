@@ -113,14 +113,16 @@ export function readDxf(source: string): Raw {
   const walk = (list: Ent[], place: (p: Pt) => Pt, depth: number, inherit?: { layer: string; color: number }) => {
     for (let i = 0; i < list.length; i++) {
       const e = list[i], own = str(e, 8) ?? '0', layer = own === '0' && inherit ? inherit.layer : own, info = layers.get(layer), at = (x: number, y: number, n = 0): Pt => [all(e, x)[n] ?? 0, all(e, y)[n] ?? 0]
-      if (info?.off || num(e, 60) === 1) continue
+      if (info?.off || num(e, 60) === 1 || num(e, 67) === 1) continue // hidden, or on a print layout
+      // Seen from behind (extrusion 0,0,-1), these entities store x mirrored
+      const back = num(e, 230, 1) < 0, spot = back && /^(ARC|CIRCLE|LWPOLYLINE|POLYLINE|TEXT|INSERT)$/.test(e.type) ? (p: Pt) => place([-p[0], p[1]]) : place
       const c62 = num(e, 62, 256), color = c62 === 256 ? info?.color ?? 7 : c62 === 0 ? inherit?.color ?? 7 : Math.abs(c62), rgb = str(e, 420), line = (str(e, 6) ?? 'BYLAYER').toUpperCase()
-      const draw = (pieces: Pt[][]) => pieces.length && raw.strokes.push({ color: rgb ? '#' + (+rgb).toString(16).padStart(6, '0') : aci(color), dash: dashes.get(line === 'BYLAYER' ? (info?.line ?? '').toUpperCase() : line) ?? [], layer, pieces: pieces.map(p => p.map(q => { const [x, y] = place(q); return [x * k, y * k] as Pt })) })
+      const draw = (pieces: Pt[][]) => pieces.length && raw.strokes.push({ color: rgb ? '#' + (+rgb).toString(16).padStart(6, '0') : aci(color), dash: dashes.get(line === 'BYLAYER' ? (info?.line ?? '').toUpperCase() : line) ?? [], layer, pieces: pieces.map(p => p.map(q => { const [x, y] = spot(q); return [x * k, y * k] as Pt })) })
       const poly = (v: { p: Pt; b: number }[], closed: boolean) => draw(v.flatMap((a, n) => { const b = v[n + 1] ?? (closed ? v[0] : undefined); return b ? side(a.p, b.p, a.b) : [] }))
       if (e.type === 'LINE') draw([[at(10, 20), at(11, 21)]])
       else if (e.type === 'CIRCLE') draw(arc(at(10, 20), num(e, 40), 0, 2 * Math.PI))
       else if (e.type === 'ARC') { const a = (num(e, 50) * Math.PI) / 180; let b = (num(e, 51) * Math.PI) / 180; if (b <= a) b += 2 * Math.PI; draw(arc(at(10, 20), num(e, 40), a, b)) }
-      else if (e.type === 'ELLIPSE') { const c = at(10, 20), m = at(11, 21), r = num(e, 40, 1), a = num(e, 41); let b = num(e, 42, 2 * Math.PI); if (b <= a) b += 2 * Math.PI; draw(arc([0, 0], 1, a, b).map(s => s.map(([x, y]): Pt => [c[0] + m[0] * x - m[1] * r * y, c[1] + m[1] * x + m[0] * r * y]))) }
+      else if (e.type === 'ELLIPSE') { const c = at(10, 20), m = at(11, 21), r = num(e, 40, 1) * (back ? -1 : 1), a = num(e, 41); let b = num(e, 42, 2 * Math.PI); if (b <= a) b += 2 * Math.PI; draw(arc([0, 0], 1, a, b).map(s => s.map(([x, y]): Pt => [c[0] + m[0] * x - m[1] * r * y, c[1] + m[1] * x + m[0] * r * y]))) }
       else if (e.type === 'LWPOLYLINE') { const v: { p: Pt; b: number }[] = []; for (const [c, t] of e.g) { if (c === 10) v.push({ p: [+t, 0], b: 0 }); else if (v.length && c === 20) v.at(-1)!.p[1] = +t; else if (v.length && c === 42) v.at(-1)!.b = +t } poly(v, (num(e, 70) & 1) === 1) }
       else if (e.type === 'POLYLINE') { const v: { p: Pt; b: number }[] = []; while (list[i + 1]?.type === 'VERTEX') { const x = list[++i]; if (!(num(x, 70) & 16)) v.push({ p: [num(x, 10), num(x, 20)], b: num(x, 42) }) } poly(v, (num(e, 70) & 1) === 1) }
       else if (e.type === 'SPLINE') { // de Boor, sampled finely enough for cutting
@@ -136,10 +138,10 @@ export function readDxf(source: string): Raw {
       } else if (e.type === 'TEXT' || e.type === 'MTEXT') {
         const text = (e.g.filter(([c]) => c === 3 || c === 1).map(([, v]) => v).join('')).replace(/%%d/gi, '°').replace(/\\U\+([0-9A-F]{4})/gi, (_, h) => String.fromCharCode(parseInt(h, 16))).replace(/\\[ACFHQTWfp][^;]*;|[{}]|\\[LlOoKk]/g, '').replace(/\\P/g, ' ').trim()
         const h = num(e, 40, 2.5), w = text.length * h * 0.6, a = (num(e, 50) * Math.PI) / 180, m = e.type === 'MTEXT' ? num(e, 71, 1) : 0, centred = e.type === 'TEXT' && (num(e, 72) || num(e, 73)), hx = e.type === 'MTEXT' ? [w / 2, 0, -w / 2][(m - 1) % 3] : centred ? [w / 2, 0, -w / 2][num(e, 72)] ?? 0 : w / 2, hy = e.type === 'MTEXT' ? [-h / 2, 0, h / 2][Math.floor((m - 1) / 3)] : centred && num(e, 73) === 2 ? 0 : h / 2, o = centred ? at(11, 21) : at(10, 20)
-        const [x, y] = place([o[0] + hx * Math.cos(a) - hy * Math.sin(a), o[1] + hx * Math.sin(a) + hy * Math.cos(a)]); raw.texts.push({ text, at: [x * k, y * k] })
+        const [x, y] = spot([o[0] + hx * Math.cos(a) - hy * Math.sin(a), o[1] + hx * Math.sin(a) + hy * Math.cos(a)]); raw.texts.push({ text, at: [x * k, y * k] })
       } else if (e.type === 'INSERT' && depth < 8) {
         const b = blocks.get(str(e, 2) ?? ''), o = at(10, 20), sx = num(e, 41, 1), sy = num(e, 42, 1), a = (num(e, 50) * Math.PI) / 180, from: Pt = b ? [num(b[0], 10), num(b[0], 20)] : [0, 0]
-        if (b) walk(b.slice(1), p => { const x = (p[0] - from[0]) * sx, y = (p[1] - from[1]) * sy; return place([o[0] + x * Math.cos(a) - y * Math.sin(a), o[1] + x * Math.sin(a) + y * Math.cos(a)]) }, depth + 1, { layer, color })
+        if (b) walk(b.slice(1), p => { const x = (p[0] - from[0]) * sx, y = (p[1] - from[1]) * sy; return spot([o[0] + x * Math.cos(a) - y * Math.sin(a), o[1] + x * Math.sin(a) + y * Math.cos(a)]) }, depth + 1, { layer, color })
       }
     }
   }
