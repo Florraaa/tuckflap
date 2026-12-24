@@ -90,13 +90,13 @@ export const preview = (doc: Doc) => set(redraw(doc))
 /** Apply a change as one undo step. `before` is the drawing at the start of a drag. */
 export function commit(doc: Doc, patch: Partial<State> = {}, before = state.doc) {
   const next = redraw(doc)
-  set({ ...next, past: [...state.past.slice(-199), { doc: before, origin: state.origin }], future: [], dirty: true, origin: state.origin && follows(doc, state.origin.made, next.plan.layers) ? state.origin : null, raw: null, styles: [], ...patch })
+  set({ ...next, past: [...state.past.slice(-199), { doc: before, origin: state.origin }], future: [], dirty: true, origin: state.origin && follows(doc, state.origin.made, next.plan.layers) ? state.origin : null, ...(doc.segs === before.segs && doc.marks === before.marks ? {} : { raw: null, styles: [] }), ...patch })
   keepDraft()
 }
 function travel(from: 'past' | 'future', to: 'past' | 'future') {
   const step = state[from].at(-1)
   if (!step) return
-  set({ ...redraw(step.doc), [from]: state[from].slice(0, -1), [to]: [...state[to], { doc: state.doc, origin: state.origin }], sel: new Set(), nodes: [], face: -1, dirty: true, origin: step.origin, raw: null, styles: [] })
+  set({ ...redraw(step.doc), [from]: state[from].slice(0, -1), [to]: [...state[to], { doc: state.doc, origin: state.origin }], sel: new Set(), nodes: [], face: -1, dirty: true, origin: step.origin, ...(step.doc.segs === state.doc.segs && step.doc.marks === state.doc.marks ? {} : { raw: null, styles: [] }) })
   keepDraft()
 }
 export const undo = () => travel('past', 'future')
@@ -278,7 +278,9 @@ export const drawing: Record<string, () => void> = {
   fit: () => set({ fit: state.fit + 1 }), play: () => set({ playing: !state.playing }), new: () => set({ dialog: 'new' }),
 }
 const TEXT = new Set(['undo', 'redo', 'copy', 'cut', 'paste', 'select-all'])
+const EDITS = new Set([...TEXT, 'duplicate', 'split', 'fillet', 'mirror-x', 'mirror-y', 'rotate', 'swap', 'close-gaps'])
 export function run(id: string) {
+  if ((state.dialog || state.onMaterial) && EDITS.has(id)) return // the drawing is behind a window
   if (typing()) { if (TEXT.has(id)) return; (document.activeElement as HTMLElement).blur() } // a number still being typed counts
   drawing[id]?.()
 }

@@ -99,8 +99,8 @@ export function setRole(key: string, role: Role) {
   if (!s.raw) return
   const roles = { ...s.roles, [key]: role }
   localStorage.setItem('roles', JSON.stringify({ ...remembered(), [key]: role }))
-  const { doc, patch } = understand(s.raw, roles)
-  load(doc, { ...patch, file: s.file, name: s.name, foreign: s.foreign, fit: s.fit, dirty: true, ...foldedAs() })
+  const { doc, patch } = understand(s.raw, roles), { board, material, grain, block, blockPos } = s.doc // numbers changed since opening stay
+  load({ ...doc, board, material, grain, block, blockPos }, { ...patch, file: s.file, name: s.name, foreign: s.foreign, fit: s.fit, dirty: true, ...foldedAs() })
 }
 
 export async function save(as = false): Promise<boolean> {

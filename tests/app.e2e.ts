@@ -266,3 +266,13 @@ test.concurrent('one slider drag is one undo, and pastes step along', opts, asyn
   await page.keyboard.press('ArrowRight'); expect((await ink()).slice(-1)).toEqual(['M111,30L111,90']); expect((await ink())[1]).toBe('M160,40L160,100')
   expect(errors).toEqual([]); await app.close()
 })
+
+test.concurrent('windows shield the drawing, and line meanings outlast a new block size', opts, async () => {
+  const { app, page, errors, menu, answer } = await start(), f = join(dir, 'pink.svg'), count = () => page.locator('.seg').count()
+  await page.click('text=Create box'); const n = await count(); await menu('select-all'); await menu('new'); await page.locator('dialog.new .cards button').first().focus(); await menu('cut'); await page.click('dialog >> text=Cancel'); expect(await count()).toBe(n)
+  writeFileSync(f, '<svg xmlns="http://www.w3.org/2000/svg" width="100mm" height="50mm" viewBox="0 0 100 50"><g fill="none"><rect width="100" height="50" stroke="#000"/><path d="M50 0v50" stroke="#f0f"/></g></svg>')
+  await app.evaluate(({ dialog }: any) => { dialog.showMessageBox = async () => ({ response: 0 }) }); await answer(f); await menu('open'); await page.locator('select.unsure').waitFor()
+  await page.locator('aside').getByLabel('Height').first().fill('12'); await page.keyboard.press('Enter'); await page.locator('select.unsure').selectOption('valley'); await page.waitForTimeout(100)
+  expect(await side(page)).toContain('2 panels, 1 folds'); expect(await page.locator('aside').getByLabel('Height').first().inputValue()).toBe('12')
+  expect(errors).toEqual([]); await app.close()
+})
