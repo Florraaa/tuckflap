@@ -33,5 +33,37 @@
     "test": "vitest run",
     "app": "vite build && electron-builder --mac dir",
     "test:app": "vite build && vitest run --dir tests --config vitest.e2e.ts"
+  },
+  "build": {
+    "appId": "local.packaging-composer",
+    "productName": "Packaging Composer",
+    "directories": {
+      "output": "release"
+    },
+    "files": [
+      "dist",
+      "electron",
+      "!node_modules"
+    ],
+    "mac": {
+      "target": "dir",
+      "category": "public.app-category.graphics-design",
+      "icon": "build/icon.png",
+      "identity": "-",
+      "hardenedRuntime": false,
+      "gatekeeperAssess": false
+    },
+    "fileAssociations": [
+      {
+        "ext": [
+          "pdf",
+          "ai",
+          "svg"
+        ],
+        "name": "Dieline",
+        "role": "Editor",
+        "rank": "Alternate"
+      }
+    ]
   }
 }

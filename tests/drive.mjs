@@ -5,7 +5,7 @@ import { join } from 'node:path'
 import { _electron } from 'playwright'
 
 export async function start(args = []) {
-  const app = await _electron.launch({ args: ['.', `--user-data-dir=${mkdtempSync(join(tmpdir(), 'composer-'))}`, ...args], env: { ...process.env, COMPOSER_TEST: '1' } })
+  const app = await _electron.launch({ ...(process.env.COMPOSER_APP && { executablePath: process.env.COMPOSER_APP }), args: [...(process.env.COMPOSER_APP ? [] : ['.']), `--user-data-dir=${mkdtempSync(join(tmpdir(), 'composer-'))}`, ...args], env: { ...process.env, COMPOSER_TEST: '1' } })
   const page = await app.firstWindow(), errors = []
   page.on('pageerror', e => errors.push(e.message)); page.on('console', m => { if (m.type() === 'error') errors.push(m.text()) })
   await page.waitForSelector('.app')

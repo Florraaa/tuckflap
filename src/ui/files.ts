@@ -38,19 +38,23 @@ function understand(raw: Raw, roles: Record<string, Role>) {
   const r = interpret(raw, roles), now = get().doc
   if (!r.hasBoard) r.doc.board = now.board
   if (!r.hasBlock) { r.doc.block = now.block; r.doc.blockPos = now.blockPos }
-  return { doc: r.doc, patch: { raw, roles, styles: r.styles, notes: r.warnings } }
+  const notes = r.hasBlock ? r.warnings : [...r.warnings, 'No block size in this file. Set one under Board and block, then turn on Block to check the fit.']
+  return { doc: r.doc, hasBlock: r.hasBlock, patch: { raw, roles, styles: r.styles, notes } }
 }
 const remembered = (): Record<string, Role> => { try { return JSON.parse(localStorage.getItem('roles') ?? '{}') } catch { return {} } }
 
 export async function safeToReplace() { return !get().dirty || (await desk().ask('Discard unsaved changes?', `“${get().name}” has changes that are not saved.`, ['Discard', 'Cancel'])) === 0 }
 
+let opening = 0
 export async function openFile(file: string) {
   if (!(await safeToReplace())) return
+  const mine = ++opening
   try {
     const { raw, ours } = await parse(file)
+    if (mine !== opening) return // a later file was opened meanwhile
     if (!raw.strokes.length) return toast(`No stroked lines were found on page 1 of ${file.split('/').pop()}. Filled shapes and images are not read as a dieline.`, true)
-    const { doc, patch } = understand(raw, remembered())
-    load(doc, { ...patch, file, name: base(file), foreign: !ours })
+    const { doc, patch, hasBlock } = understand(raw, remembered())
+    load(doc, { ...patch, showBlock: hasBlock, file, name: base(file), foreign: !ours })
     await desk().watch(file)
   } catch (e) { toast(`Could not open ${file.split('/').pop()}: ${message(e)}`, true) }
 }
@@ -58,15 +62,18 @@ export async function openFile(file: string) {
 let ownWrite = 0
 /** Re-read the open file after another app saved it. Keeps the view and the fold position. */
 export async function reload(tries = 4): Promise<void> {
-  const { file, t, fit } = get()
+  const { file, t, fit, session, doc: seen } = get()
   if (!file) return
   try {
-    const { raw, ours } = await parse(file), { doc, patch } = understand(raw, { ...remembered(), ...get().roles })
+    const { raw, ours } = await parse(file)
+    if (get().session !== session) return
+    if (get().doc !== seen) return set({ stale: true }) // edited while the file was being read
+    const { doc, patch } = understand(raw, { ...remembered(), ...get().roles })
     load(doc, { ...patch, file, name: base(file), foreign: !ours, t, fit })
     toast('Reloaded from disk.')
   } catch (e) {
     // The other app may still be writing
-    if (tries) { await new Promise(r => setTimeout(r, 400)); return reload(tries - 1) }
+    if (tries) { await new Promise(r => setTimeout(r, 400)); return get().session === session ? reload(tries - 1) : undefined }
     toast(`The file changed but could not be read: ${message(e)}`, true)
   }
 }
@@ -95,10 +102,11 @@ export async function save(as = false): Promise<boolean> {
   if (!file) return false
   try {
     set({ name: base(file) })
-    const doc = get().doc, data = await bytes()
+    const { doc, session } = get(), data = await bytes()
     ownWrite = Date.now()
     await desk().write(file, data)
     ownWrite = Date.now()
+    if (get().session !== session) return true // another drawing was opened meanwhile
     // Edits made while the file was being written stay marked as unsaved
     set({ file, foreign: false, stale: false, dirty: get().doc !== doc })
     if (!get().dirty) dropDraft()

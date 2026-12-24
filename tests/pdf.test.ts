@@ -1,4 +1,4 @@
-import { writeFileSync, mkdirSync } from 'node:fs'
+import { mkdirSync, readFileSync, readdirSync, writeFileSync } from 'node:fs'
 import { PDFDocument, cmyk, rgb, StandardFonts } from 'pdf-lib'
 import * as pdfjs from 'pdfjs-dist/legacy/build/pdf.mjs'
 import { expect, test } from 'vitest'
@@ -38,6 +38,17 @@ test('reads a drawing made elsewhere: black-only dashes, CMYK, labels, scaled gr
   expect(r.warnings).toEqual([]); expect(r.doc.board).toBe(2)
   expect(planFold(sheet).joints.map(j => j.sign * j.angle)).toEqual([45, -90])
   expect(sheet.faces[sheet.parts[0].base].area).toBeCloseTo(1600, 0)
+})
+
+test('reads a CMYK file saved by Illustrator', async () => {
+  const r = interpret(await read(new Uint8Array(readFileSync('tests/fixtures/illustrator-cmyk.pdf')))), sheet = buildSheet(r.doc)
+  expect(r.doc.board).toBe(1.2); expect(r.styles.some(s => s.unsure)).toBe(false); expect(sheet.loose).toEqual([])
+  expect(planFold(sheet).joints.map(j => `${j.sign * j.angle}#${j.step}`).sort()).toEqual(['-90#1', '60#2', '90#1', '90#1'])
+})
+
+test.each(readdirSync('examples').filter(f => f.endsWith('.pdf')))('example %s folds cleanly', async f => {
+  const s = summary(interpret(await read(new Uint8Array(readFileSync(`examples/${f}`)))).doc)
+  expect([s.clashes, s.hits]).toEqual([0, 0]); expect(s.faces).toBeGreaterThan(4)
 })
 
 test('line style rules', () => {

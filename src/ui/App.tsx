@@ -101,21 +101,21 @@ function StylesPanel() {
 }
 
 function CheckPanel() {
-  const sheet = use(s => s.sheet), r = use(s => s.report), doc = use(s => s.doc), plan = use(s => s.plan)
+  const sheet = use(s => s.sheet), r = use(s => s.report), doc = use(s => s.doc), plan = use(s => s.plan), block = use(s => s.showBlock)
   if (!doc.segs.length) return null
   const issues: { text: string; bad: boolean; go?: () => void; fix?: [string, () => void] }[] = [], t = doc.board
   if (sheet.loose.length) issues.push({ text: `${sheet.loose.length} cut end${sheet.loose.length > 1 ? 's' : ''} not joined to anything`, bad: !sheet.faces.length, fix: ['Close gaps', () => run('close-gaps')] })
   if (!sheet.faces.length) issues.push({ text: 'No closed panel yet, so there is nothing to fold', bad: true })
   if (sheet.idle.length) issues.push({ text: `${sheet.idle.length} fold line${sheet.idle.length > 1 ? 's do' : ' does'} not run edge to edge`, bad: true, go: () => set({ sel: new Set(sheet.idle.map(s => s.id)) }) })
   for (const m of r.misfits) issues.push({ text: `Panels miss each other by ${m.gap.toFixed(1)} mm at this fold`, bad: true, go: () => set({ sel: new Set([sheet.hinges[m.hinge].seg.id]) }) })
-  if (r.blockHits.length) issues.push({ text: `The block runs into ${r.blockHits.length} panel${r.blockHits.length > 1 ? 's' : ''}`, bad: true, go: () => set({ face: r.blockHits[0] }) })
+  if (block && r.blockHits.length) issues.push({ text: `The block runs into ${r.blockHits.length} panel${r.blockHits.length > 1 ? 's' : ''}`, bad: true, go: () => set({ face: r.blockHits[0] }) })
   for (const c of r.clashes.slice(0, 8)) issues.push(c.depth <= t * 1.1
     ? { text: `Two panels share one plane. Move a fold by ${fix(t)} mm so they stack`, bad: false, go: () => set({ face: c.a, hover: c.b }) }
     : { text: `Two panels cut through each other by ${c.depth.toFixed(1)} mm`, bad: true, go: () => set({ face: c.a, hover: c.b }) })
   if (r.clashes.length > 8) issues.push({ text: `${r.clashes.length - 8} more overlaps`, bad: false })
   return <Section title="Check">
     {sheet.parts.length > 0 && <>
-      <table className="fit"><caption>Space around the block</caption><tbody>{[0, 2, 4].map(i => <tr key={i}>{[i, i + 1].map(j => { const v = r.clearance[SIDES[j]]; return [<th key={j}>{SIDES[j]}</th>, <td key={`${j}v`} className={v !== null && v < -0.01 ? 'bad' : ''}>{v === null ? 'open' : `${v.toFixed(1)} mm`}</td>] })}</tr>)}</tbody></table>
+      {block && <table className="fit"><caption>Space around the block</caption><tbody>{[0, 2, 4].map(i => <tr key={i}>{[i, i + 1].map(j => { const v = r.clearance[SIDES[j]]; return [<th key={j}>{SIDES[j]}</th>, <td key={`${j}v`} className={v !== null && v < -0.01 ? 'bad' : ''}>{v === null ? 'open' : `${v.toFixed(1)} mm`}</td>] })}</tr>)}</tbody></table>}
       <p className="hint">Outside {r.size.map(v => (Math.round(v * 100) / 100).toFixed(1)).join(' × ')} mm. {sheet.faces.filter(f => f.part >= 0).length} panels, {plan.joints.filter(j => j.angle).length} folds.</p>
     </>}
     {issues.map((i, k) => <div key={k} className={`issue ${i.bad ? 'bad' : ''}`}>{i.go ? <button className="link" onClick={i.go}>{i.text}</button> : <span>{i.text}</span>}{i.fix && <button onClick={i.fix[1]}>{i.fix[0]}</button>}</div>)}

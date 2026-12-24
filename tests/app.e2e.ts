@@ -92,6 +92,9 @@ test.concurrent('reads SVG, rejects nonsense, recovers lost work', opts, async (
   await page.click('dialog >> text=Blank sheet')
   await answer(svg); await menu('open'); await page.locator('.tag', { hasText: '30°' }).waitFor()
   expect(await side(page)).toContain('2 panels, 1 folds')
+  // Two files opened at once: the last one asked for wins
+  const [slow, quick] = ['examples/Mailer.pdf', svg]; await app.evaluate(({ BrowserWindow, app: a }: any, f: string[]) => { for (const x of f) a.emit('open-file', { preventDefault() {} }, x); void BrowserWindow }, [join(process.cwd(), slow), quick])
+  await page.waitForTimeout(700); expect(await page.locator('.doc b').innerText()).toBe('a')
   const bad = join(dir, 'bad.pdf'); writeFileSync(bad, 'not a pdf'); await answer(bad); await menu('open'); await toast(page, /Could not open bad.pdf/)
   expect(await side(page)).toContain('2 panels, 1 folds')
   await menu('mirror-x'); await page.waitForTimeout(700); await page.reload(); await page.click('text=Recover'); await page.locator('.tag', { hasText: '30°' }).waitFor()

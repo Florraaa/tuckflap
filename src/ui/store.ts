@@ -29,12 +29,14 @@ export interface State {
   toast: { text: string; bad?: boolean } | null
   colour: Board; xray: boolean; showBlock: boolean
   fit: number
+  /** Goes up whenever a different drawing is loaded, so slow file work can tell it is out of date */
+  session: number
 }
 
 const derive = (doc: Doc) => { const sheet = buildSheet(doc), plan = planFold(sheet); return { doc, sheet, plan, report: inspect(doc, sheet, plan) } }
 let state: State = {
   ...derive(emptyDoc()), past: [], future: [], sel: new Set(), nodes: [], face: -1, hover: -1, tool: 'select', kind: 'cut', t: 1, playing: false,
-  file: null, name: 'Untitled box', dirty: false, foreign: false, raw: null, roles: {}, styles: [], notes: [], origin: null, dialog: null, stale: false, toast: null, colour: 'kraft', xray: false, showBlock: true, fit: 0,
+  file: null, name: 'Untitled box', dirty: false, foreign: false, raw: null, roles: {}, styles: [], notes: [], origin: null, dialog: null, stale: false, toast: null, colour: 'kraft', xray: false, showBlock: true, fit: 0, session: 0,
 }
 const listeners = new Set<() => void>()
 export const get = () => state
@@ -81,7 +83,7 @@ export const redo = () => travel('future', 'past')
 
 /** Start from a different drawing altogether. */
 export function load(doc: Doc, patch: Partial<State> = {}) {
-  set({ ...derive(doc), past: [], future: [], sel: new Set(), nodes: [], face: -1, hover: -1, dirty: false, foreign: false, file: null, raw: null, roles: {}, styles: [], notes: [], origin: null, stale: false, dialog: null, tool: 'select', t: 1, playing: false, fit: state.fit + 1, ...patch })
+  set({ ...derive(doc), past: [], future: [], sel: new Set(), nodes: [], face: -1, hover: -1, dirty: false, foreign: false, file: null, raw: null, roles: {}, styles: [], notes: [], origin: null, stale: false, dialog: null, tool: 'select', t: 1, playing: false, fit: state.fit + 1, session: state.session + 1, ...patch })
   keepDraft()
 }
 
@@ -90,7 +92,7 @@ export function fromTemplate(id: string, spec: Spec, keep = false) {
   const tpl = TEMPLATES.find(t => t.id === id)!, doc = tpl.make(spec), origin = { id, spec }
   localStorage.setItem('spec', JSON.stringify(origin))
   if (keep) commit(doc, { origin, sel: new Set(), face: -1, fit: state.fit + 1 })
-  else { load(doc, { name: tpl.name, origin, dirty: true }); keepDraft() }
+  else { load(doc, { name: tpl.name, origin, dirty: true, showBlock: true }); keepDraft() }
 }
 
 export const patchSegs = (ids: Set<number>, f: (s: Seg) => Seg) => commit({ ...state.doc, segs: state.doc.segs.map(s => (ids.has(s.id) ? f(s) : s)) })

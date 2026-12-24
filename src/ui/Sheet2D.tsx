@@ -33,7 +33,7 @@ type Drag = { mode: 'pan' | 'move' | 'marquee' | 'end' | 'draw' | 'stretch'; fro
 
 export function Sheet2D() {
   const doc = use(s => s.doc), sheet = use(s => s.sheet), sel = use(s => s.sel), nodes = use(s => s.nodes), tool = use(s => s.tool), kind = use(s => s.kind)
-  const face = use(s => s.face), hover = use(s => s.hover), fit = use(s => s.fit), report = use(s => s.report)
+  const face = use(s => s.face), hover = use(s => s.hover), fit = use(s => s.fit), report = use(s => s.report), block = use(s => s.showBlock)
   const host = useRef<HTMLDivElement>(null), drag = useRef<Drag | null>(null), space = useRef(false)
   const [view, setView] = useState<View>({ k: 2, x: 200, y: 400 }), [size, setSize] = useState<Pt>([800, 600])
   const [cursor, setCursor] = useState<{ p: Pt; on: string | null } | null>(null), [start, setStart] = useState<Pt | null>(null), [marquee, setMarquee] = useState<[Pt, Pt] | null>(null), [typed, setTyped] = useState('')
@@ -168,7 +168,7 @@ export function Sheet2D() {
 
   const loops = useMemo(() => sheet.faces.map(f => [f.loop, ...f.holes].map(r => 'M' + r.map(i => sheet.pts[i].join(' ')).join('L') + 'Z').join('')), [sheet])
   const lines = useMemo(() => doc.segs.map(s => ({ s, d: pathOf(s) })), [doc.segs])
-  const bad = useMemo(() => new Set(report.clashes.flatMap(c => (c.depth > doc.board * 1.1 ? [c.a, c.b] : [])).concat(report.blockHits)), [report, doc.board])
+  const bad = useMemo(() => new Set(report.clashes.flatMap(c => (c.depth > doc.board * 1.1 ? [c.a, c.b] : [])).concat(block ? report.blockHits : [])), [report, doc.board, block])
   const step = view.k > 6 ? 1 : view.k > 0.8 ? 10 : 100, only = sel.size === 1 ? doc.segs.find(s => sel.has(s.id)) : undefined
   const ghost = start && cursor && tool !== 'measure' ? shape(tool, start, cursor.p, kind) : [], rule = tool === 'measure' ? (start && cursor ? [start, cursor.p] as const : measured) : null
   const px = view.k
