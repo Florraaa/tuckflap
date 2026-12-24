@@ -1,0 +1,182 @@
+import { useSyncExternalStore } from 'react'
+import { inspect, planFold, type Plan, type Report } from '../core/fold'
+import type { Raw, Role, StyleRow } from '../core/interpret'
+import { buildSheet, closeGaps, faceAt, splitAtCrossings, type Sheet } from '../core/sheet'
+import { TEMPLATES, type Spec } from '../core/templates'
+import { bounds, dist, emptyDoc, isFold, mapSeg, newId, segPoints, type Doc, type Kind, type Mark, type Pt, type Seg } from '../core/types'
+
+export type Tool = 'select' | 'stretch' | 'line' | 'rect' | 'circle' | 'base' | 'glue' | 'measure'
+export type Board = 'kraft' | 'white' | 'grey' | 'black'
+export interface State {
+  doc: Doc; sheet: Sheet; plan: Plan; report: Report
+  past: Doc[]; future: Doc[]
+  /** Selected line and mark ids */
+  sel: Set<number>
+  /** Points picked with the stretch tool */
+  nodes: Pt[]
+  face: number; hover: number
+  tool: Tool; kind: Kind
+  t: number; playing: boolean
+  file: string | null; name: string; dirty: boolean
+  /** True while the drawing on disk holds things this app would drop when saving */
+  foreign: boolean
+  raw: Raw | null; roles: Record<string, Role>; styles: StyleRow[]; notes: string[]
+  /** Set while the drawing is exactly what a template produced */
+  origin: { id: string; spec: Spec } | null
+  dialog: 'new' | null
+  /** The file changed on disk while there were unsaved edits here */
+  stale: boolean
+  toast: { text: string; bad?: boolean } | null
+  colour: Board; xray: boolean; showBlock: boolean
+  fit: number
+}
+
+const derive = (doc: Doc) => { const sheet = buildSheet(doc), plan = planFold(sheet); return { doc, sheet, plan, report: inspect(doc, sheet, plan) } }
+let state: State = {
+  ...derive(emptyDoc()), past: [], future: [], sel: new Set(), nodes: [], face: -1, hover: -1, tool: 'select', kind: 'cut', t: 1, playing: false,
+  file: null, name: 'Untitled box', dirty: false, foreign: false, raw: null, roles: {}, styles: [], notes: [], origin: null, dialog: null, stale: false, toast: null, colour: 'kraft', xray: false, showBlock: true, fit: 0,
+}
+const listeners = new Set<() => void>()
+export const get = () => state
+export function set(patch: Partial<State>) {
+  const was = state
+  state = { ...state, ...patch }
+  if (was.dirty !== state.dirty) window.desk?.dirty(state.dirty)
+  if (was.name !== state.name || was.file !== state.file) window.desk?.title(state.name, state.file)
+  listeners.forEach(f => f())
+}
+export const subscribe = (f: () => void) => { listeners.add(f); return () => void listeners.delete(f) }
+export const use = <T,>(pick: (s: State) => T): T => useSyncExternalStore(subscribe, () => pick(state))
+
+let toastTimer = 0
+export function toast(text: string, bad = false) { set({ toast: { text, bad } }); clearTimeout(toastTimer); toastTimer = window.setTimeout(() => set({ toast: null }), bad ? 7000 : 3500) }
+
+// ---- Changing the drawing ----
+
+const DRAFT = 'draft'
+let draftTimer = 0
+function keepDraft() {
+  clearTimeout(draftTimer)
+  draftTimer = window.setTimeout(() => { const { doc, name, file, dirty, foreign } = state; dirty ? localStorage.setItem(DRAFT, JSON.stringify({ doc, name, file, foreign })) : localStorage.removeItem(DRAFT) }, 400)
+}
+/** Unsaved work from a session that ended without closing properly. */
+export const lostDraft = (): { doc: Doc; name: string; foreign: boolean } | null => { try { return JSON.parse(localStorage.getItem(DRAFT) ?? 'null') } catch { return null } }
+export const dropDraft = () => { clearTimeout(draftTimer); localStorage.removeItem(DRAFT) }
+
+/** Show a change without recording it; used while dragging. */
+export const preview = (doc: Doc) => set(derive(doc))
+/** Apply a change as one undo step. `before` is the drawing at the start of a drag. */
+export function commit(doc: Doc, patch: Partial<State> = {}, before = state.doc) {
+  set({ ...derive(doc), past: [...state.past.slice(-199), before], future: [], dirty: true, origin: null, raw: null, styles: [], ...patch })
+  keepDraft()
+}
+function travel(from: 'past' | 'future', to: 'past' | 'future') {
+  const doc = state[from].at(-1)
+  if (!doc) return
+  set({ ...derive(doc), [from]: state[from].slice(0, -1), [to]: [...state[to], state.doc], sel: new Set(), nodes: [], face: -1, dirty: true, origin: null, raw: null, styles: [] })
+  keepDraft()
+}
+export const undo = () => travel('past', 'future')
+export const redo = () => travel('future', 'past')
+
+/** Start from a different drawing altogether. */
+export function load(doc: Doc, patch: Partial<State> = {}) {
+  set({ ...derive(doc), past: [], future: [], sel: new Set(), nodes: [], face: -1, hover: -1, dirty: false, foreign: false, file: null, raw: null, roles: {}, styles: [], notes: [], origin: null, stale: false, dialog: null, tool: 'select', t: 1, playing: false, fit: state.fit + 1, ...patch })
+  keepDraft()
+}
+
+export const DEFAULT_SPEC: Spec = { block: [100, 80, 30], board: 1.5, clearance: 1, insert: 0 }
+export function fromTemplate(id: string, spec: Spec, keep = false) {
+  const tpl = TEMPLATES.find(t => t.id === id)!, doc = tpl.make(spec), origin = { id, spec }
+  localStorage.setItem('spec', JSON.stringify(origin))
+  if (keep) commit(doc, { origin, sel: new Set(), face: -1 })
+  else { load(doc, { name: tpl.name, origin, dirty: true }); keepDraft() }
+}
+
+export const patchSegs = (ids: Set<number>, f: (s: Seg) => Seg) => commit({ ...state.doc, segs: state.doc.segs.map(s => (ids.has(s.id) ? f(s) : s)) })
+export function setKind(kind: Kind) {
+  set({ kind })
+  if (state.doc.segs.some(s => state.sel.has(s.id))) patchSegs(state.sel, s => { const { angle, step, ...rest } = s; return isFold(kind) ? { ...rest, kind, ...(angle !== undefined && { angle }), ...(step !== undefined && { step }) } : { ...rest, kind } })
+}
+export function remove() {
+  if (!state.sel.size) return
+  commit({ ...state.doc, segs: state.doc.segs.filter(s => !state.sel.has(s.id)), marks: state.doc.marks.filter(m => !state.sel.has(m.id)) }, { sel: new Set() })
+}
+export const mapSelected = (doc: Doc, sel: Set<number>, f: (p: Pt) => Pt): Doc => ({ ...doc, segs: doc.segs.map(s => (sel.has(s.id) ? mapSeg(s, f) : s)), marks: doc.marks.map(m => (sel.has(m.id) ? { ...m, at: f(m.at) } : m)) })
+/** Move the picked points; lines that own only one of them stretch. */
+export function stretched(doc: Doc, nodes: Pt[], dx: number, dy: number): Doc {
+  const hit = (p: Pt) => nodes.some(n => dist(n, p) < 0.01), f = (p: Pt): Pt => (hit(p) ? [p[0] + dx, p[1] + dy] : p)
+  return { ...doc, segs: doc.segs.map(s => { const m = mapSeg(s, f); return s.c ? { ...m, c: [hit(s.p) ? [s.c[0][0] + dx, s.c[0][1] + dy] : s.c[0], hit(s.q) ? [s.c[1][0] + dx, s.c[1][1] + dy] : s.c[1]] as [Pt, Pt] } : m }), marks: doc.marks.map(m => ({ ...m, at: f(m.at) })) }
+}
+export function moveBy(dx: number, dy: number) {
+  if (state.nodes.length) commit(stretched(state.doc, state.nodes, dx, dy), { nodes: state.nodes.map(n => [n[0] + dx, n[1] + dy]) })
+  else if (state.sel.size) commit(mapSelected(state.doc, state.sel, p => [p[0] + dx, p[1] + dy]))
+}
+
+let clip: { segs: Seg[]; marks: Mark[] } = { segs: [], marks: [] }
+const picked = () => ({ segs: state.doc.segs.filter(s => state.sel.has(s.id)), marks: state.doc.marks.filter(m => state.sel.has(m.id)) })
+function paste(from: typeof clip) {
+  if (!from.segs.length && !from.marks.length) return
+  const off = (p: Pt): Pt => [p[0] + 5, p[1] - 5], segs = from.segs.map(s => ({ ...mapSeg(s, off), id: newId() })), marks = from.marks.map(m => ({ ...m, at: off(m.at), id: newId() }))
+  commit({ ...state.doc, segs: [...state.doc.segs, ...segs], marks: [...state.doc.marks, ...marks] }, { sel: new Set([...segs, ...marks].map(x => x.id)), tool: 'select' })
+}
+
+/** Selection, or the whole drawing when nothing is selected. */
+const target = () => (state.sel.size ? state.sel : new Set([...state.doc.segs, ...state.doc.marks].map(x => x.id)))
+function transform(f: (c: Pt) => (p: Pt) => Pt) {
+  const ids = target(), pts = [...state.doc.segs.filter(s => ids.has(s.id)).flatMap(segPoints), ...state.doc.marks.filter(m => ids.has(m.id)).map(m => m.at)]
+  if (!pts.length) return
+  const b = bounds(pts); commit(mapSelected(state.doc, ids, f([b.cx, b.cy])))
+}
+export function scaleAll(k: number) { if (k > 0 && isFinite(k)) commit({ ...state.doc, segs: state.doc.segs.map(s => mapSeg(s, p => [p[0] * k, p[1] * k])), marks: state.doc.marks.map(m => ({ ...m, at: [m.at[0] * k, m.at[1] * k] })) }, { fit: state.fit + 1 }) }
+
+/** The corner shared by two selected straight lines, if there is one. */
+export function corner(): { a: Seg; b: Seg; at: Pt } | null {
+  const s = picked().segs
+  if (s.length !== 2 || s.some(x => x.c)) return null
+  for (const p of [s[0].p, s[0].q]) for (const q of [s[1].p, s[1].q]) if (dist(p, q) < 0.1) return { a: s[0], b: s[1], at: p }
+  return null
+}
+export function fillet(r: number) {
+  const c = corner()
+  if (!c || !(r > 0)) return toast('Select two lines that share a corner first.', true)
+  const far = (s: Seg) => (dist(s.p, c.at) < 0.1 ? s.q : s.p), dir = (s: Seg): Pt => { const f = far(s), l = dist(f, c.at); return [(f[0] - c.at[0]) / l, (f[1] - c.at[1]) / l] }
+  const u = dir(c.a), v = dir(c.b), angle = Math.acos(Math.max(-1, Math.min(1, u[0] * v[0] + u[1] * v[1]))), cut = r / Math.tan(angle / 2)
+  if (!isFinite(cut) || angle > Math.PI - 0.01 || cut > dist(far(c.a), c.at) - 0.01 || cut > dist(far(c.b), c.at) - 0.01) return toast(`A ${r} mm radius does not fit on this corner.`, true)
+  const p: Pt = [c.at[0] + u[0] * cut, c.at[1] + u[1] * cut], q: Pt = [c.at[0] + v[0] * cut, c.at[1] + v[1] * cut], h = (4 / 3) * Math.tan((Math.PI - angle) / 4) * r
+  const trim = (s: Seg, to: Pt): Seg => (dist(s.p, c.at) < 0.1 ? { ...s, p: to } : { ...s, q: to })
+  const curve: Seg = { id: newId(), kind: c.a.kind, p, q, c: [[p[0] - u[0] * h, p[1] - u[1] * h], [q[0] - v[0] * h, q[1] - v[1] * h]] }
+  commit({ ...state.doc, segs: [...state.doc.segs.map(s => (s.id === c.a.id ? trim(s, p) : s.id === c.b.id ? trim(s, q) : s)), curve] }, { sel: new Set([curve.id]) })
+}
+
+/** Set or clear a BASE / GLUE mark on the panel at a point. */
+export function toggleMark(type: Mark['type'], face: number, at: Pt) {
+  const { sheet, doc } = state, part = sheet.parts[sheet.faces[face].part]
+  const same = doc.marks.find(m => m.type === type && faceAt(sheet, m.at)?.id === face)
+  if (type === 'glue') return commit({ ...doc, marks: same ? doc.marks.filter(m => m !== same) : [...doc.marks, { id: newId(), type, at }] })
+  if (same) return
+  const old = part.mark // one base per part; its placement carries over
+  commit({ ...doc, marks: [...doc.marks.filter(m => m !== old), { ...old, id: newId(), type: 'base', at }] })
+}
+/** Change where a part sits in the finished pack. */
+export function placePart(index: number, patch: Partial<Mark>) {
+  const part = state.sheet.parts[index], f = state.sheet.faces[part.base]
+  if (part.mark) return commit({ ...state.doc, marks: state.doc.marks.map(m => (m === part.mark ? { ...m, ...patch } : m)) })
+  const b = bounds(f.loop.map(i => state.sheet.pts[i]))
+  commit({ ...state.doc, marks: [...state.doc.marks, { id: newId(), type: 'base', at: [b.cx, b.cy], ...patch }] })
+}
+
+const typing = () => { const e = document.activeElement; return e instanceof HTMLInputElement && e.type !== 'range' && e.type !== 'checkbox' }
+export const drawing: Record<string, () => void> = {
+  undo, redo, copy: () => { clip = picked() }, cut: () => { clip = picked(); remove() }, paste: () => paste(clip), duplicate: () => paste(picked()),
+  'select-all': () => set({ sel: new Set([...state.doc.segs, ...state.doc.marks].map(x => x.id)), tool: 'select', nodes: [] }),
+  split: () => { const n = state.doc.segs.length, ids = target(), segs = splitAtCrossings(state.doc.segs, ids, newId); segs.length > n ? commit({ ...state.doc, segs }, { sel: new Set() }) : toast('Nothing crosses these lines.') },
+  fillet: () => fillet(3),
+  'mirror-x': () => transform(c => p => [2 * c[0] - p[0], p[1]]), 'mirror-y': () => transform(c => p => [p[0], 2 * c[1] - p[1]]), rotate: () => transform(c => p => [c[0] - (p[1] - c[1]), c[1] + (p[0] - c[0])]),
+  swap: () => patchSegs(target(), s => (isFold(s.kind) ? { ...s, kind: s.kind === 'valley' ? 'mountain' : 'valley' } : s)),
+  'close-gaps': () => { const segs = closeGaps(state.doc.segs), was = state.sheet.loose.length; commit({ ...state.doc, segs }); const now = state.sheet.loose.length; toast(now < was ? `Closed ${was - now} open end${was - now > 1 ? 's' : ''}.` : 'No gaps under 1 mm were found.') },
+  fit: () => set({ fit: state.fit + 1 }), play: () => set({ playing: !state.playing }), new: () => set({ dialog: 'new' }),
+}
+const TEXT = new Set(['undo', 'redo', 'copy', 'cut', 'paste', 'select-all'])
+export function run(id: string) { if (typing() && TEXT.has(id)) return; drawing[id]?.() }
+export { typing }

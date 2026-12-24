@@ -25,5 +25,12 @@
     "typescript": "^7.1.2",
     "vite": "^8.4.6",
     "vitest": "^5.1.2"
+  },
+  "scripts": {
+    "start": "vite build && electron .",
+    "dev": "vite & sleep 2; COMPOSER_DEV_URL=http://localhost:5199 electron .; kill %1",
+    "check": "tsc",
+    "test": "vitest run tests",
+    "app": "vite build && electron-builder --mac dir"
   }
 }

@@ -48,3 +48,13 @@ test('line style rules', () => {
   expect(classify('#ff00ff', [], 'CutContour').role).toBe('cut')
   expect(classify('#ff00ff', [], '')).toEqual({ role: 'ignore', unsure: true })
 })
+
+test('SVG path data', async () => {
+  const { parsePath } = await import('../src/core/svg-path')
+  expect(parsePath('M1 2h3v4H1z')).toEqual([[[1, 2], [4, 2]], [[4, 2], [4, 6]], [[4, 6], [1, 6]], [[1, 6], [1, 2]]])
+  expect(parsePath('m1,1 2,0-1-1').map(p => p[1])).toEqual([[3, 1], [2, 0]])
+  const quarter = parsePath('M0 0a5 5 0 015 5')
+  expect(quarter.length).toBe(1)
+  expect(quarter[0][1][0]).toBeCloseTo(2.761, 2); expect(quarter[0][3]).toEqual([5, 5])
+  expect(parsePath('M0 0A5 5 0 1 1 5 5').length).toBe(3)
+})

@@ -1,0 +1,132 @@
+import * as pdfjs from 'pdfjs-dist'
+import workerUrl from 'pdfjs-dist/build/pdf.worker.min.mjs?url'
+import { interpret, type Raw, type Role } from '../core/interpret'
+import { readPdf } from '../core/pdf-read'
+import { writePdf } from '../core/pdf-write'
+import { drawing, dropDraft, get, load, set, toast } from './store'
+import { readSvg } from './svg-read'
+import { stage } from './stage'
+
+declare global {
+  interface Window {
+    desk?: {
+      ready(): Promise<string | null>; choose(): Promise<string | null>; chooseSave(name: string, ext: string): Promise<string | null>
+      read(file: string): Promise<Uint8Array>; write(file: string, data: Uint8Array): Promise<void>; watch(file: string | null): Promise<void>
+      dirty(v: boolean): Promise<void>; title(name: string, file: string | null): Promise<void>; close(): Promise<void>
+      ask(message: string, detail: string, buttons: string[]): Promise<number>; illustrator(file: string): Promise<void>; reveal(file: string): Promise<void>
+      dropped(file: File): Promise<void>; on(channel: string, fn: (...a: never[]) => void): void
+    }
+  }
+}
+pdfjs.GlobalWorkerOptions.workerSrc = workerUrl
+const desk = () => window.desk!
+const base = (f: string) => f.split('/').pop()!.replace(/\.(pdf|ai|svg)$/i, '')
+const message = (e: unknown) => (e instanceof Error ? e.message.replace(/^Error invoking remote method '\w+': (Error: )?/, '') : String(e))
+
+async function parse(file: string): Promise<{ raw: Raw; ours: boolean }> {
+  const data = await desk().read(file)
+  if (/\.svg$/i.test(file)) return { raw: readSvg(new TextDecoder().decode(data)), ours: false }
+  const task = pdfjs.getDocument({ data: new Uint8Array(data), verbosity: 0 })
+  try {
+    const pdf = await task.promise, info = (await pdf.getMetadata()).info as { Creator?: string }
+    return { raw: await readPdf(pdf, pdfjs.OPS), ours: info.Creator === 'Packaging Composer' }
+  } finally { void task.destroy() }
+}
+
+/** Give meaning to a file's lines. Values the file does not state keep what is on screen. */
+function understand(raw: Raw, roles: Record<string, Role>) {
+  const r = interpret(raw, roles), now = get().doc
+  if (!r.hasBoard) r.doc.board = now.board
+  if (!r.hasBlock) { r.doc.block = now.block; r.doc.blockPos = now.blockPos }
+  return { doc: r.doc, patch: { raw, roles, styles: r.styles, notes: r.warnings } }
+}
+const remembered = (): Record<string, Role> => { try { return JSON.parse(localStorage.getItem('roles') ?? '{}') } catch { return {} } }
+
+export async function safeToReplace() { return !get().dirty || (await desk().ask('Discard unsaved changes?', `“${get().name}” has changes that are not saved.`, ['Discard', 'Cancel'])) === 0 }
+
+export async function openFile(file: string) {
+  if (!(await safeToReplace())) return
+  try {
+    const { raw, ours } = await parse(file)
+    if (!raw.strokes.length) return toast(`No stroked lines were found on page 1 of ${file.split('/').pop()}. Filled shapes and images are not read as a dieline.`, true)
+    const { doc, patch } = understand(raw, remembered())
+    load(doc, { ...patch, file, name: base(file), foreign: !ours })
+    await desk().watch(file)
+  } catch (e) { toast(`Could not open ${file.split('/').pop()}: ${message(e)}`, true) }
+}
+
+let ownWrite = 0
+/** Re-read the open file after another app saved it. Keeps the view and the fold position. */
+export async function reload(tries = 4): Promise<void> {
+  const { file, t, fit } = get()
+  if (!file) return
+  try {
+    const { raw, ours } = await parse(file), { doc, patch } = understand(raw, { ...remembered(), ...get().roles })
+    load(doc, { ...patch, file, name: base(file), foreign: !ours, t, fit })
+    toast('Reloaded from disk.')
+  } catch (e) {
+    // The other app may still be writing
+    if (tries) { await new Promise(r => setTimeout(r, 400)); return reload(tries - 1) }
+    toast(`The file changed but could not be read: ${message(e)}`, true)
+  }
+}
+
+/** Change what a line style in the opened file means. */
+export function setRole(key: string, role: Role) {
+  const s = get()
+  if (!s.raw) return
+  const roles = { ...s.roles, [key]: role }
+  localStorage.setItem('roles', JSON.stringify({ ...remembered(), [key]: role }))
+  const { doc, patch } = understand(s.raw, roles)
+  load(doc, { ...patch, file: s.file, name: s.name, foreign: s.foreign, t: s.t, fit: s.fit, dirty: true })
+}
+
+const bytes = () => { const s = get(); return writePdf(s.doc, s.name, stage.snapshots()) }
+export async function save(as = false): Promise<boolean> {
+  const s = get()
+  if (!s.doc.segs.length) { toast('Draw something first.', true); return false }
+  let file = as || !s.file || !/\.pdf$/i.test(s.file) ? null : s.file
+  if (file && s.foreign) {
+    const pick = await desk().ask('Replace the file from the other app?', `“${s.name}” was last saved by another app. Saving over it keeps the lines and labels, and drops anything else in it such as artwork or layers.`, ['Save a Copy…', 'Replace', 'Cancel'])
+    if (pick === 2) return false
+    if (pick === 0) file = null
+  }
+  file ??= await desk().chooseSave(s.file && !as ? `${s.name} dieline.pdf` : `${s.name}.pdf`, 'pdf')
+  if (!file) return false
+  try {
+    set({ name: base(file) })
+    const doc = get().doc, data = await bytes()
+    ownWrite = Date.now()
+    await desk().write(file, data)
+    ownWrite = Date.now()
+    // Edits made while the file was being written stay marked as unsaved
+    set({ file, foreign: false, stale: false, dirty: get().doc !== doc })
+    if (!get().dirty) dropDraft()
+    await desk().watch(file)
+    toast(`Saved ${file.split('/').pop()}`)
+    return true
+  } catch (e) { toast(`Could not save: ${message(e)}`, true); return false }
+}
+
+export async function export3d(kind: 'glb' | 'obj' | 'stl') {
+  if (!get().sheet.parts.length) return toast('There is no closed panel to export yet.', true)
+  const file = await desk().chooseSave(`${get().name}.${kind}`, kind)
+  if (!file) return
+  try { await desk().write(file, await stage.export(kind)); toast(`Exported ${file.split('/').pop()}`) } catch (e) { toast(`Could not export: ${message(e)}`, true) }
+}
+
+Object.assign(drawing, {
+  open: async () => { const f = await desk().choose(); if (f) await openFile(f) },
+  save: () => save(), 'save-as': () => save(true),
+  'save-close': async () => { if (await save()) await desk().close() }, 'discard-close': async () => { dropDraft(); await desk().close() },
+  illustrator: async () => {
+    if ((get().dirty || !get().file) && !(await save())) return
+    try { await desk().illustrator(get().file!); toast('Save in Illustrator and the 3D view updates here.') } catch (e) { toast(message(e), true) }
+  },
+  reveal: () => (get().file ? desk().reveal(get().file!) : toast('Save the box first.')),
+  'export-glb': () => export3d('glb'), 'export-obj': () => export3d('obj'), 'export-stl': () => export3d('stl'),
+})
+export function onChanged(file: string) {
+  if (file !== get().file || Date.now() - ownWrite < 1500) return
+  get().dirty ? set({ stale: true }) : void reload()
+}
