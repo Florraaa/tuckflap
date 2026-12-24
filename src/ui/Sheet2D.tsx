@@ -4,7 +4,7 @@ import { ITEMS, shape as shapeOf } from '../core/extras'
 import { material } from '../core/materials'
 import { crossing, faceAt, inLoop, project } from '../core/sheet'
 import { STYLE, bounds, dist, foldAngle, isFold, lerp, newId, segPoints, type Doc, type Mark, type Pt, type Seg } from '../core/types'
-import { commit, get, mapSelected, moveBy, place as putDown, preview, remove, run, selectPatch, set, setKind, stretched, toggleMark, typing, use } from './store'
+import { baseCentre, commit, get, mapSelected, moveBy, place as putDown, preview, remove, run, selectPatch, set, setKind, stretched, toggleMark, typing, use } from './store'
 
 interface View { k: number; x: number; y: number } // screen = (x + k·X, y − k·Y)
 const pathOf = (s: Seg) => (s.c ? `M${s.p}C${s.c[0]} ${s.c[1]} ${s.q}` : `M${s.p}L${s.q}`)
@@ -35,7 +35,7 @@ type Drag = { mode: 'pan' | 'move' | 'marquee' | 'end' | 'draw' | 'stretch'; fro
 
 export function Sheet2D() {
   const doc = use(s => s.doc), sheet = use(s => s.sheet), sel = use(s => s.sel), nodes = use(s => s.nodes), tool = use(s => s.tool), kind = use(s => s.kind)
-  const face = use(s => s.face), hover = use(s => s.hover), fit = use(s => s.fit), report = use(s => s.report), block = use(s => s.showBlock), layers = use(s => s.plan.layers), placing = use(s => s.placing)
+  const face = use(s => s.face), hover = use(s => s.hover), fit = use(s => s.fit), report = use(s => s.report), block = use(s => s.showBlock), layers = use(s => s.plan.layers), placing = use(s => s.placing), old = use(s => s.ghost)
   const host = useRef<HTMLDivElement>(null), drag = useRef<Drag | null>(null), space = useRef(false)
   const [view, setView] = useState<View>({ k: 2, x: 200, y: 400 }), [size, setSize] = useState<Pt>([800, 600])
   const [cursor, setCursor] = useState<{ p: Pt; on: string | null } | null>(null), [start, setStart] = useState<Pt | null>(null), [marquee, setMarquee] = useState<[Pt, Pt] | null>(null), [typed, setTyped] = useState('')
@@ -75,7 +75,7 @@ export function Sheet2D() {
 
   useEffect(() => {
     const key = (e: KeyboardEvent) => {
-      if (typing() || get().dialog) return
+      if (typing() || get().dialog || get().onMaterial) return
       const { start, cursor, typed } = live.current, s = get(), k = e.key
       if (k === ' ' ) { space.current = e.type === 'keydown'; e.preventDefault(); return }
       if (e.type === 'keyup' || e.metaKey || e.ctrlKey) return
@@ -119,7 +119,7 @@ export function Sheet2D() {
     if (e.button !== 0) return
     if (tool === 'measure') { const p = pointer(e).p; if (start) { setMeasured([start, p]); setStart(null) } else { setStart(p); setMeasured(null) } return }
     if (drawingTool) { const p = pointer(e).p; if (start) place(p); else { setStart(p); drag.current = { ...base, from: p, mode: 'draw' } } return }
-    if (tool === 'place') return putDown(spot(w))
+    if (tool === 'place') return putDown(spot(w), e.shiftKey)
     if (tool === 'base' || tool === 'glue') { const f = faceAt(sheet, w); if (f) toggleMark(tool, f.id, w); return }
     if (tool === 'stretch') { drag.current = { ...base, from: snap(w, doc.segs, reach).p, mode: nodes.length && nodes.some(n => dist([X(n), Y(n)], s) < 12) ? 'stretch' : 'marquee' }; return }
     const t = e.target as Element, id = +(t.closest('[data-id]')?.getAttribute('data-id') ?? 0), end = t.getAttribute('data-end') as 'p' | 'q' | null
@@ -193,7 +193,7 @@ export function Sheet2D() {
 
   /** The hatching already says glue; the word only shows when the flap has room for it. */
   const roomy = (p: Pt) => { const f = faceAt(sheet, p); if (!f) return true; const b = bounds(f.loop.map(i => sheet.pts[i])); return b.w * px > 60 && b.h * px > 34 }
-  const chip = (m: Mark) => ({ base: 'BASE', glue: 'GLUE', tear: 'TEAR', name: m.text ?? '', board: `${m.material ?? 'Board'} ${m.t ?? ''}`, peel: `Peel ${m.t ?? ''}`, add: `${m.material ?? material(doc.material).name}${m.t ? ` ${m.t}` : ''}` })[m.type].trim()
+  const chip = (m: Mark) => ({ base: 'BASE', glue: 'GLUE', tear: 'TEAR', name: m.text ?? '', board: `${m.material ?? 'Board'} ${m.t ?? ''} mm`, peel: m.t ? `Peel ${m.t} mm` : 'Peel', add: `${m.material ?? material(doc.material).name}${m.t ? ` ${m.t} mm` : ''}` })[m.type].trim()
   const fits = (m: Mark, w: number) => { const p = layers.patches.find(p => p.mark === m); if (!p) return true; const b = bounds(p.outer); return b.w * px > w + 4 && b.h * px > 18 }
   // Slide a tag along its fold until it clears the others
   const tags: { s: Seg; l: string; x: number; y: number }[] = []
@@ -217,6 +217,7 @@ export function Sheet2D() {
         <g transform={`translate(${view.x} ${view.y}) scale(${px} ${-px})`}>
           {sheet.faces.map((f, i) => f.part >= 0 && <path key={i} d={loops[i]} fillRule="evenodd" className={`panel ${i === face ? 'on' : i === hover ? 'over' : bad.has(i) ? 'bad' : ''}`} style={(f.glue || f.tear) && i !== face && i !== hover ? { fill: f.tear ? 'url(#tear)' : 'url(#glue)' } : undefined} />)}
           {layers.patches.map((p, i) => <path key={`p${i}`} d={covers[i]} fillRule="evenodd" className="cover" style={{ fill: p.kind === 'peel' ? 'url(#peel)' : p.material.color, fillOpacity: p.kind === 'peel' ? 1 : Math.min(0.75, (p.material.opacity ?? 1) * 0.75) }} />)}
+          {old && <g transform={`translate(${baseCentre(sheet).map((v, k) => v - old.base[k]).join(' ')})`}>{old.segs.map((s, i) => <path key={i} d={pathOf(s)} className="before" />)}</g>}
           {lines.map(({ s, d }) => {
             const st = STYLE[s.kind], on = sel.has(s.id)
             return <g key={s.id} data-id={s.id} className="seg">
@@ -231,7 +232,7 @@ export function Sheet2D() {
         </g>
         {tags.map(({ s, l, x, y }) => <g key={s.id} transform={`translate(${x} ${y})`} className="tag" data-id={s.id}><rect x={-l.length * 3.2 - 4} y={-7} width={l.length * 6.4 + 8} height={14} rx={7} /><text dy="3.5">{l}</text></g>)}
         {doc.marks.map(m => {
-          const l = chip(m), on = sel.has(m.id), w = l.length * 6.2 + 12
+          const l = chip(m), on = sel.has(m.id), w = l.length * 5.6 + 12
           if (!l || (m.type === 'glue' && !on && !roomy(m.at)) || ((m.type === 'add' || m.type === 'peel') && !fits(m, w))) return null
           return <g key={m.id} data-id={m.id} transform={`translate(${X(m.at)} ${Y(m.at)})`} className={`mark ${m.type} ${on ? 'on' : ''}`}><title>{markLabel(m)}</title><rect x={-w / 2} y={-8} width={w} height={16} rx={2} /><text dy="3.5">{l}</text></g>
         })}
@@ -244,7 +245,7 @@ export function Sheet2D() {
         {rule && !start && <text className="readout" x={(X(rule[0]) + X(rule[1])) / 2 + 8} y={(Y(rule[0]) + Y(rule[1])) / 2 - 8}>{dist(rule[0], rule[1]).toFixed(2)} mm</text>}
         {only && !only.c && tool === 'select' && <text className="readout" x={(X(only.p) + X(only.q)) / 2 + 12} y={(Y(only.p) + Y(only.q)) / 2 - 12}>{dist(only.p, only.q).toFixed(2)} mm{isFold(only.kind) ? `, ${foldAngle(only)}°` : ''}</text>}
       </svg>
-      <div className="corner"><button onClick={() => run('fit')} title="Zoom to fit (⌘0)">{Math.round((px / (96 / 25.4)) * 100)}%</button>{cursor && <span>{cursor.p[0].toFixed(1)}, {cursor.p[1].toFixed(1)}</span>}</div>
+      <div className="corner"><button onClick={() => run('fit')} title="Zoom to fit (⌘0)">{Math.round((px / (96 / 25.4)) * 100)}%</button>{cursor && <span>{cursor.p[0].toFixed(1)}, {cursor.p[1].toFixed(1)}</span>}{hover >= 0 && sheet.faces[hover] && (() => { const b = bounds(sheet.faces[hover].loop.map(i => sheet.pts[i])); return <span>{sheet.faces[hover].name ?? 'Panel'} {b.w.toFixed(1)} × {b.h.toFixed(1)} mm</span> })()}</div>
     </div>
   )
 }

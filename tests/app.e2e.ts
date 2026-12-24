@@ -36,7 +36,7 @@ test.concurrent('draw a box by hand, save, reopen', opts, async () => {
   await shot(page, 'drawn')
   const file = join(dir, 'drawn.pdf'); await answer(file); await menu('save'); await toast(page, /Saved drawn/)
   const before = (await side(page)).match(/Outside .*/)![0]
-  expect((await PDFDocument.load(readFileSync(file))).getPageCount()).toBe(2)
+  expect((await PDFDocument.load(readFileSync(file))).getPageCount()).toBe(3)
   await menu('open'); await page.locator('text=Lines in this file').waitFor()
   expect((await side(page)).match(/Outside .*/)![0]).toBe(before)
   expect(before).toContain('panels, 2 folds')
@@ -45,6 +45,8 @@ test.concurrent('draw a box by hand, save, reopen', opts, async () => {
 
 test.concurrent('a template follows its numbers and exports 3D', opts, async () => {
   const { app, page, errors, menu, answer } = await start()
+  // Describing a material leaves the New Box window and its numbers alone
+  await page.locator('dialog.new').getByLabel('Height').fill('30'); await page.locator('dialog.new .pick select').selectOption('New material…'); await page.locator('.material').getByLabel('Name').fill('Microflute'); await page.click('text=Add material'); expect(await page.locator('dialog.new .pick select').inputValue()).toBe('Microflute'); await page.locator('dialog.new .pick select').selectOption('E-flute')
   await page.click('.cards >> text=Base and lid'); await page.getByLabel('Insert margin').fill('12'); await page.keyboard.press('Enter'); await page.click('text=Create box')
   await page.locator('text=Assembly').waitFor()
   expect(await side(page)).toContain('Folds cleanly')
@@ -98,5 +100,41 @@ test.concurrent('reads SVG, rejects nonsense, recovers lost work', opts, async (
   const bad = join(dir, 'bad.pdf'); writeFileSync(bad, 'not a pdf'); await answer(bad); await menu('open'); await toast(page, /Could not open bad.pdf/)
   expect(await side(page)).toContain('2 panels, 1 folds')
   await menu('mirror-x'); await page.waitForTimeout(700); await page.reload(); await page.click('text=Recover'); await page.locator('.tag', { hasText: '30°' }).waitFor()
+  expect(errors).toEqual([]); await app.close()
+})
+
+test.concurrent('reinforce, seal, peel and tear a mailer, then resize, cut and reopen it', opts, async () => {
+  const { app, page, errors, menu, answer } = await start(), aside = page.locator('aside')
+  await page.click('text=Create box'); await page.waitForTimeout(300)
+  await click(page, 90, 145); await page.waitForTimeout(100); await page.getByLabel('Name').fill('Lid'); await page.keyboard.press('Enter')
+  await click(page, 80, -10); await page.getByLabel('Name').fill('Front'); await page.keyboard.press('Enter')
+  const item = async (name: string, x: number, y: number) => { await page.keyboard.press('Escape'); await page.keyboard.press('a'); await page.locator('.palette button', { hasText: name }).click(); await click(page, x, y); await page.waitForTimeout(80) }
+  await item('Reinforcing strip', 55, 150); await aside.getByLabel('Thickness').fill('1'); await page.keyboard.press('Enter')
+  await item('Seal over an edge', 55, -31)
+  await item('Peeled area', 55, 60)
+  await page.keyboard.press('Escape'); await page.keyboard.press('Escape')
+  expect(await side(page)).toContain('The box follows these numbers'); expect(await side(page)).toMatch(/Added|E-flute\s+60 × 12/)
+  await shot(page, 'dressed')
+  const n = Number(await page.getByLabel('Fold position').getAttribute('max')); expect(n).toBe(8)
+  await page.getByLabel('Fold position').fill('6.5'); await page.waitForTimeout(200); await shot(page, 'sealing'); expect(await page.locator('.timeline output').innerText()).toContain('Apply sticker to Front')
+  await page.getByLabel('Fold position').fill('8')
+  await aside.getByLabel('Width').first().fill('140'); await page.keyboard.press('Enter'); await page.waitForTimeout(150)
+  expect(await side(page)).toMatch(/Outside 151.0/); expect(await page.locator('.mark.name').count()).toBe(2)
+  await menu('compare-now')
+  // A tear strip and a notch change the board itself
+  await item('Tear strip', 75, -16); await item('Thumb notch', 75, 80 + 32 + 33 + 80 + 20); await page.keyboard.press('Escape')
+  expect(await side(page)).toContain('Against Mailer, as it was'); await page.waitForTimeout(100); expect(await page.getByLabel('Fold position').getAttribute('max')).toBe('9'); await page.getByLabel('Fold position').fill('8.6'); expect(await page.locator('.timeline output').innerText()).toBe('Tear off strip'); await shot(page, 'torn'); await page.getByLabel('Fold position').fill('8')
+  for (const kind of ['dxf', 'svg']) { await answer(join(dir, `cut.${kind}`)); await menu(`export-${kind}`); await toast(page, new RegExp(`Exported cut.${kind}`)) }
+  const before = (await side(page)).match(/Outside .*/)![0], text = await page.locator('.timeline').innerText()
+  await answer(join(dir, 'dressed.pdf')); await menu('save'); await toast(page, /Saved dressed/)
+  for (const f of ['dressed.pdf', 'cut.dxf', 'cut.svg']) {
+    await answer(join(dir, f)); await menu('open'); await page.waitForFunction((n: string) => document.querySelector('.doc b')!.textContent === n, f.split('.')[0]); await page.waitForTimeout(200)
+    expect([f, (await side(page)).match(/Outside .*/)![0], await page.locator('.timeline').innerText()]).toEqual([f, before, text])
+  }
+  // Own material, and something else packed beside the block
+  await page.click('.cover, .sheet2d', { position: { x: 5, y: 5 } }); await aside.locator('.pick select').first().selectOption('New material…')
+  await page.locator('.material').getByLabel('Name').fill('Honeycomb'); await page.locator('.material').getByLabel('Usual thickness').fill('2.5'); await page.locator('.material').getByLabel('Weight').fill('700'); await page.click('text=Add material'); await page.waitForTimeout(100)
+  expect(await aside.getByLabel('Board thickness').inputValue()).toBe('2.5'); expect(await aside.locator('.pick select').first().inputValue()).toBe('Honeycomb')
+  await page.click('text=Export'); await page.locator('#exports').waitFor(); await shot(page, 'menu')
   expect(errors).toEqual([]); await app.close()
 })

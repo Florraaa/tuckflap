@@ -53,6 +53,7 @@ main { flex: 1; min-height: 0; display: grid }
 .grab { stroke: transparent; stroke-width: 11; pointer-events: stroke }
 .seg .halo { stroke: #ff9a52; stroke-width: 6; stroke-linecap: round }
 .tool-select .seg:hover .ink { stroke-width: 2.6 }
+.before { fill: none; stroke: #8a5bd6; stroke-width: 1; opacity: .7; vector-effect: non-scaling-stroke; pointer-events: none }
 .ghost { opacity: .7 }
 .rule { stroke: var(--hot); stroke-width: 1.3; vector-effect: non-scaling-stroke }
 .sheet2d text { font-size: 10.5px; text-anchor: middle; fill: var(--ink); pointer-events: none; font-variant-numeric: tabular-nums }
@@ -83,7 +84,7 @@ main { flex: 1; min-height: 0; display: grid }
 .track { position: relative; flex: 1; height: 18px } .track input { position: relative; z-index: 1; width: 100%; margin: 0; height: 18px; background: none }
 .track i { position: absolute; top: 4px; width: 1px; height: 10px; background: #8d9592 }
 .track i.packed { width: 2px; top: 1px; height: 16px; background: var(--ink) }
-.timeline output { width: 132px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; text-align: right; color: var(--soft); font-variant-numeric: tabular-nums }
+.timeline output { width: 172px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; text-align: right; color: var(--soft); font-variant-numeric: tabular-nums }
 input[type=range] { appearance: none; width: 100%; background: none; height: 16px; margin: 2px 0 }
 input[type=range]::-webkit-slider-runnable-track { height: 2px; background: #8d9592; border-radius: 1px }
 input[type=range]::-webkit-slider-thumb { appearance: none; width: 14px; height: 14px; margin-top: -6px; border-radius: 50%; background: var(--ink) }
@@ -104,7 +105,7 @@ details { display: grid; gap: 6px } details > * + * { margin-top: 6px } summary 
 .style { display: grid; grid-template-columns: 34px 1fr auto; gap: 7px; align-items: center } .style span { color: var(--soft); overflow: hidden; text-overflow: ellipsis; white-space: nowrap }
 select { border: 1px solid var(--rule); border-radius: 4px; background: var(--field); padding: 3px } select.unsure { border-color: var(--hot) }
 .fit { border-collapse: collapse; width: 100%; font-variant-numeric: tabular-nums } .fit caption { text-align: left; color: var(--soft); font-size: 11px; padding-bottom: 3px }
-.fit th { font-weight: 400; text-align: left; text-transform: capitalize; padding: 2px 0 } .fit td { text-align: right; padding: 2px 0 } .fit thead th { color: var(--soft); font-size: 11px } .fit thead th:not(:first-child) { text-align: right }
+.fit th { font-weight: 400; text-align: left; text-transform: capitalize; padding: 2px 0 } .fit td { text-align: right; padding: 2px 0 } .fit thead th { text-transform: none; color: var(--soft); font-size: 11px } .fit thead th:not(:first-child) { text-align: right }
 .pick select { width: 100%; padding: 4px } .choice { display: grid; gap: 2px } .choice > span { color: var(--soft); font-size: 11px } .choice .seg-ctl { display: flex } .choice .seg-ctl button { flex: 1; padding: 3px 4px }
 .palette { display: grid; gap: 4px } h3 { font-size: 11px; font-weight: 600; margin: 0; color: var(--soft) } .palette > div { display: flex; flex-wrap: wrap; gap: 4px } .palette button { padding: 3px 8px }
 .check { display: flex; gap: 7px; align-items: center } .check input { margin: 0; accent-color: var(--ink) } .on-it { display: grid; gap: 4px; justify-items: start }
@@ -122,3 +123,10 @@ dialog .right { display: flex; flex-direction: column; min-height: 0; background
 .cards button { display: grid; grid-template-rows: 116px auto auto; justify-items: start; gap: 3px; padding: 10px; text-align: left; white-space: normal; border-radius: 6px } .cards button.on { background: #fff; color: var(--ink); border-color: var(--ink); box-shadow: 0 0 0 1px var(--ink) }
 .cards svg { width: 100%; height: 108px } .cards path { fill: none; vector-effect: non-scaling-stroke; stroke-width: 1 } .cards span { color: var(--soft); font-size: 11px }
 dialog footer { display: flex; justify-content: flex-end; gap: 8px; padding: 12px 16px; background: var(--panel); border-top: 1px solid var(--rule) }
+
+.opens { anchor-name: --exports }
+.menu { position-anchor: --exports; inset: auto; top: calc(anchor(bottom) + 6px); right: anchor(right); margin: 0; border: 1px solid #a5acaa; border-radius: 7px; padding: 8px; background: var(--panel); color: inherit; box-shadow: 0 10px 30px #0003; -webkit-app-region: no-drag }
+.menu > div { display: grid; gap: 1px } .menu > div + div { margin-top: 8px } .menu h3 { padding: 2px 8px } .menu button { border: 0; background: none; text-align: left } .menu button:hover, .menu button:focus-visible { background: var(--ink); color: #fff }
+.versus { display: grid; gap: 2px; justify-items: start; padding-left: 9px; border-left: 3px solid #8a5bd6 }
+dialog.material { width: 330px; border: 1px solid #a5acaa; border-radius: 10px; padding: 18px; background: var(--panel); color: inherit; box-shadow: 0 24px 70px #0004 } dialog.material[open] { display: grid; gap: 10px }
+dialog.material footer { padding: 4px 0 0; border: 0 } input[type=color] { padding: 2px !important; height: 27px } button:disabled { opacity: .45 }

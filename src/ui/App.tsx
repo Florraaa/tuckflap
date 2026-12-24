@@ -1,17 +1,17 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { ITEMS } from '../core/extras'
-import { SIDES, type Item } from '../core/fold'
+import { SIDES, plain, type Item } from '../core/fold'
 import type { Patch } from '../core/layers'
 import { MATERIALS, material } from '../core/materials'
-import { chains } from '../core/pdf-write'
+import { perSheet, production } from '../core/production'
 import { TEMPLATES, type Spec } from '../core/templates'
-import { STYLE, bounds, dist, emptyDoc, flatten, isFold, segPoints, type Kind, type Mark, type Method, type V3 } from '../core/types'
+import { STYLE, bounds, dist, emptyDoc, flatten, foldAngle, isFold, segPoints, type Kind, type Mark, type Method, type V3 } from '../core/types'
 import type { Role } from '../core/interpret'
 import { onChanged, openFile, reload, safeToReplace, setRole } from './files'
-import { faceAt } from '../core/sheet'
+import { chains, faceAt } from '../core/sheet'
 import { Sheet2D } from './Sheet2D'
 import { stage } from './stage'
-import { DEFAULT_SPEC, commit, corner, cover, dropDraft, editPatch, fillet, fromTemplate, get, load, lostDraft, moveBy, offsetCopy, panelMark, patchSegs, pickedPatch, placePart, remove, resizePatch, run, scaleAll, selectPatch, set, setKind, subscribe, toast, use, type Board, type Tool } from './store'
+import { DEFAULT_SPEC, commit, corner, cover, dropDraft, editPatch, fillet, fromTemplate, get, load, lostDraft, moveBy, offsetCopy, panelMark, patchSegs, pickedPatch, placePart, remove, resizePatch, run, saveMaterial, scaleAll, selectPatch, set, setKind, subscribe, toast, use, type Board, type Tool } from './store'
 
 const KINDS: Kind[] = ['cut', 'valley', 'mountain', 'perf', 'add', 'peel']
 const fix = (v: number) => String(+v.toFixed(2))
@@ -32,13 +32,12 @@ const Section = ({ title, children, tone }: { title: string; children: React.Rea
 
 const Line = ({ kind }: { kind: Kind }) => <svg width="30" height="8" aria-hidden><path d="M1 4H29" stroke={STYLE[kind].color} strokeWidth="1.6" strokeDasharray={{ cut: '', valley: '6 3', mountain: '8 2.5 1.5 2.5', perf: '1.6 2.4', add: '11 3', peel: '3 3' }[kind]} /></svg>
 
-const boards = MATERIALS.filter(m => m.use === 'board')
 function MaterialPick({ value, onPick, all, none }: { value: string | undefined; onPick: (name: string | undefined) => void; all?: boolean; none?: string }) {
   const odd = value && !MATERIALS.some(m => m.name === value)
-  return <label className="num pick"><span>Material</span><select value={value ?? ''} onChange={e => onPick(e.target.value || undefined)}>
+  return <label className="num pick"><span>Material</span><select value={value ?? ''} onChange={e => (e.target.value === '+' ? set({ onMaterial: onPick }) : onPick(e.target.value || undefined))}>
     {none && <option value="">{none}</option>}{odd && <option>{value}</option>}
     {all && <optgroup label="Sheets and extras">{MATERIALS.filter(m => m.use === 'add').map(m => <option key={m.name}>{m.name}</option>)}</optgroup>}
-    <optgroup label="Board">{boards.map(m => <option key={m.name}>{m.name}</option>)}</optgroup></select></label>
+    <optgroup label="Board">{MATERIALS.filter(m => m.use === 'board').map(m => <option key={m.name}>{m.name}</option>)}</optgroup><option value="+">New material…</option></select></label>
 }
 /** One of a few options, side by side. */
 function Choice<T extends string | number | undefined>({ label, value, options, onPick }: { label: string; value: T; options: [T, string][]; onPick: (v: T) => void }) {
@@ -89,7 +88,7 @@ function Palette() {
   const p = use(s => s.placing), item = ITEMS.find(i => i.id === p.id)!, to = (change: Partial<typeof p>) => set({ placing: { ...p, ...change } })
   return <Section title="Add or take away">
     {(['Stick on', 'Take away'] as const).map(g => <div key={g} className="palette"><h3>{g}</h3><div>{ITEMS.filter(i => i.group === g).map(i => <button key={i.id} className={i.id === p.id ? 'on' : ''} aria-pressed={i.id === p.id} title={i.hint} onClick={() => to({ id: i.id, w: i.w, h: i.h, side: i.add?.side ?? 'inside' })}>{i.name}</button>)}</div></div>)}
-    <p className="hint">{item.hint && `${item.hint}. `}{item.edge ? 'Click near a cut edge.' : 'Click on a panel.'}</p>
+    <p className="hint">{item.hint && `${item.hint}. `}{item.edge ? 'Click near a cut edge.' : 'Click on a panel.'} Hold Shift to place several.</p>
     <div className="row2">{item.id !== 'tear' && <Num label={item.round === 'full' && item.w === item.h ? 'Diameter' : item.edge ? 'Along the edge' : 'Width'} value={p.w} min={0.5} onChange={w => to({ w, ...(item.round === 'full' && item.w === item.h && { h: w }) })} />}{!(item.round === 'full' && item.w === item.h) && <Num label={item.id === 'tear' ? 'Strip width' : item.edge ? 'Across the edge' : 'Height'} value={p.h} min={0.5} onChange={h => to({ h })} />}</div>
     {item.add && <Choice label="Goes on the" value={p.side} options={[['inside', 'Inside'], ['outside', 'Outside']]} onPick={side => to({ side })} />}
     {!item.edge && item.w !== item.h && <button className="wide" onClick={() => to({ turned: !p.turned })}>Turn 90° (X){p.turned ? ', turned' : ''}</button>}
@@ -154,6 +153,21 @@ function PartsPanel() {
   })}</Section>
 }
 
+const stock = (): { w: number; h: number; gap: number } => { try { return JSON.parse(localStorage.getItem('stock') ?? '') } catch { return { w: 1000, h: 700, gap: 5 } } }
+function ProductionPanel() {
+  const doc = use(s => s.doc), sheet = use(s => s.sheet), layers = use(s => s.plan.layers), old = use(s => s.ghost), size = use(s => s.report.size), [from, setFrom] = useState(stock)
+  if (!sheet.parts.length) return null
+  const p = production(doc, sheet, layers), n = perSheet(p.blank, from, from.gap, doc.grain !== undefined), used = (n * p.rows.filter(r => r.what !== 'Added').reduce((a, r) => a + r.area, 0) * 100) / (from.w * from.h)
+  const put = (c: Partial<typeof from>) => { const v = { ...from, ...c }; localStorage.setItem('stock', JSON.stringify(v)); setFrom(v) }, plus = (v: number, d = 1) => `${v >= 0 ? '+' : '−'}${Math.abs(v).toFixed(d)}`
+  return <Section title="Production">
+    <table className="fit"><thead><tr><th>Piece</th><th>Size, mm</th><th>Weight</th></tr></thead><tbody>{p.rows.map((r, i) => <tr key={i}><th>{r.count > 1 ? `${r.count} × ` : ''}{r.what === 'Added' ? r.material : r.what}</th><td>{r.w.toFixed(0)} × {r.h.toFixed(0)}</td><td>{r.weight.toFixed(1)} g</td></tr>)}</tbody></table>
+    <p className="hint">About {p.weight.toFixed(0)} g in all. Cutting {(p.cut / 1000).toFixed(2)} m, folding {(p.fold / 1000).toFixed(2)} m.</p>
+    <div className="row3"><Num label="Stock width" value={from.w} min={10} step={10} onChange={w => put({ w })} /><Num label="Height" value={from.h} min={10} step={10} onChange={h => put({ h })} /><Num label="Gap" value={from.gap} min={0} onChange={gap => put({ gap })} /></div>
+    <p>{n ? `${n} per sheet in straight rows, ${(used * 100).toFixed(0)}% used` : 'The blank does not fit on this sheet'}</p>
+    {old && <div className="versus"><b>Against {old.name}</b><span>Outside {size.map((v, i) => plus(v - old.size[i])).join(', ')} mm</span><span>Weight {plus(p.weight - old.weight)} g</span><button className="link" onClick={() => run('compare-off')}>Stop comparing</button></div>}
+  </Section>
+}
+
 function StylesPanel() {
   const styles = use(s => s.styles), notes = use(s => s.notes)
   if (!styles.length) return null
@@ -169,7 +183,7 @@ function CheckPanel() {
   const sheet = use(s => s.sheet), r = use(s => s.report), doc = use(s => s.doc), plan = use(s => s.plan), block = use(s => s.showBlock), { patches, hinges, stray } = plan.layers
   if (!doc.segs.length) return null
   const issues: { text: string; bad: boolean; go?: () => void; fix?: [string, () => void] }[] = []
-  const name = (i: Item) => (i.patch >= 0 ? `the ${patches[i.patch].material.name.toLowerCase()}` : sheet.faces[i.face].name ?? 'a panel'), show = (a: Item, b?: Item) => () => (a.patch >= 0 ? selectPatch(patches[a.patch]) : set({ face: a.face, hover: b && b.patch < 0 ? b.face : -1, sel: new Set() })), cap = (t: string) => t[0].toUpperCase() + t.slice(1)
+  const name = (i: Item) => (i.patch >= 0 ? `the ${plain(patches[i.patch].material.name)}` : sheet.faces[i.face].name ?? 'a panel'), show = (a: Item, b?: Item) => () => (a.patch >= 0 ? selectPatch(patches[a.patch]) : set({ face: a.face, hover: b && b.patch < 0 ? b.face : -1, sel: new Set() })), cap = (t: string) => t[0].toUpperCase() + t.slice(1)
   const idle = sheet.idle.filter(s => !hinges.some(h => h.seg.id === s.id))
   if (sheet.loose.length) issues.push({ text: `${sheet.loose.length} cut end${sheet.loose.length > 1 ? 's' : ''} not joined to anything`, bad: !sheet.faces.length, fix: ['Close gaps', () => run('close-gaps')] })
   if (!sheet.faces.length) issues.push({ text: 'No closed panel yet, so there is nothing to fold', bad: true })
@@ -189,8 +203,8 @@ function CheckPanel() {
   })
   return <Section title="Check">
     {sheet.parts.length > 0 && <>
-      {block && <table className="fit"><thead><tr><th>Side</th><th>Space</th><th>Wall</th></tr></thead><tbody>{SIDES.map(side => { const v = r.clearance[side], w = r.wall[side]; return <tr key={side}><th>{side}</th><td className={v !== null && v < -0.01 ? 'bad' : ''}>{v === null ? 'open' : `${v.toFixed(1)} mm`}</td><td>{w.t ? `${w.layers} layer${w.layers === 1 ? '' : 's'}, ${fix(w.t)}` : 'none'}</td></tr> })}</tbody></table>}
-      <p className="hint">Outside {r.size.map(v => (Math.round(v * 100) / 100).toFixed(1)).join(' × ')} mm. {sheet.faces.filter(f => f.part >= 0).length} panels, {plan.joints.filter(j => j.angle).length} folds.</p>
+      {block && <table className="fit"><thead><tr><th>Side</th><th>Space</th><th>Wall</th></tr></thead><tbody>{SIDES.map(side => { const v = r.clearance[side], w = r.wall[side]; return <tr key={side}><th>{side}</th><td className={v !== null && v < -0.01 ? 'bad' : ''}>{v === null ? 'open' : `${(Math.abs(v) < 0.05 ? 0 : v).toFixed(1)} mm`}</td><td>{w.t ? `${w.layers} layer${w.layers === 1 ? '' : 's'}, ${fix(w.t)}` : 'none'}</td></tr> })}</tbody></table>}
+      <p className="hint">Outside {r.size.map(v => (Math.round(v * 100) / 100).toFixed(1)).join(' × ')} mm. {sheet.faces.filter(f => f.part >= 0).length} panels, {new Set([...sheet.hinges.map(h => h.seg), ...hinges.map(h => h.seg)].filter(foldAngle).map(s => s.id)).size} folds.</p>
     </>}
     {issues.map((i, k) => <div key={k} className={`issue ${i.bad ? 'bad' : ''}`}>{i.go ? <button className="link" onClick={i.go}>{i.text}</button> : <span>{i.text}</span>}{i.fix && <button onClick={i.fix[1]}>{i.fix[0]}</button>}</div>)}
     {!issues.length && <p className="ok">Folds cleanly, nothing collides</p>}
@@ -256,7 +270,7 @@ function NewDialog() {
         <SpecFields spec={spec} onChange={setSpec} insert={TEMPLATES.find(t => t.id === id)?.usesInsert} />
         <div className="grow" />
         {draft && <button className="wide" onClick={() => { const { doc, name, foreign } = draft; load(doc, { name, foreign, dirty: true }) }}>Recover “{draft.name}”</button>}
-        <button className="wide" onClick={() => { set({ dialog: null }); run('open') }}>Open a PDF, AI or SVG…</button>
+        <button className="wide" onClick={() => { set({ dialog: null }); run('open') }}>Open a PDF, AI, SVG or DXF…</button>
         <button className="wide" onClick={() => go(() => { load({ ...emptyDoc(), block: spec.block, board: spec.board }, { name: 'Untitled box', tool: 'line' }); void window.desk?.watch(null) })}>Blank sheet</button></div>
       <div className="right"><div className="cards">{TEMPLATES.map(t => <button key={t.id} className={id === t.id ? 'on' : ''} aria-pressed={id === t.id} onClick={() => setId(t.id)} onDoubleClick={make}><Thumb id={t.id} spec={spec} /><b>{t.name}</b><span>{t.note}</span></button>)}</div>
         <footer>{!first && <button onClick={() => set({ dialog: null })}>Cancel</button>}<button className="primary" onClick={make}>Create box</button></footer></div>
@@ -264,31 +278,48 @@ function NewDialog() {
   )
 }
 
+function MaterialDialog() {
+  const ref = useRef<HTMLDialogElement>(null), [m, setM] = useState({ name: '', t: 2, gsm: 600, color: '#c29a6b', flute: 0, use: 'board' as 'board' | 'add' }), to = (c: Partial<typeof m>) => setM({ ...m, ...c })
+  useEffect(() => { ref.current?.showModal() }, [])
+  const add = () => { const done = get().onMaterial, name = m.name.trim(); if (!name) return; saveMaterial({ name, t: m.t, color: m.color, density: m.gsm / m.t, use: m.use, ...(m.flute > 0 && { flute: m.flute }) }); set({ onMaterial: null }); done?.(name) }
+  return <dialog ref={ref} className="material" aria-label="New material" onCancel={() => set({ onMaterial: null })}>
+    <h1>New material</h1>
+    <label className="num"><span>Name</span><input value={m.name} autoFocus onChange={e => to({ name: e.target.value.replace(/[#@°]/g, '') })} /></label>
+    <div className="row2"><Num label="Usual thickness" value={m.t} min={0.01} step={0.1} onChange={t => to({ t })} /><Num label="Weight" unit="g/m²" value={m.gsm} min={0} step={10} onChange={gsm => to({ gsm })} /></div>
+    <Choice label="Used as" value={m.use} options={[['board', 'Board'], ['add', 'Something stuck on']]} onPick={use => to({ use })} />
+    <div className="row2"><Num label="Flute spacing, 0 if solid" value={m.flute} min={0} step={0.1} onChange={flute => to({ flute })} /><label className="num"><span>Colour</span><input type="color" value={m.color} onChange={e => to({ color: e.target.value })} /></label></div>
+    <p className="hint">Kept on this Mac. Files carry the name and thickness.</p>
+    <footer><button onClick={() => set({ onMaterial: null })}>Cancel</button><button className="primary" disabled={!m.name.trim()} onClick={add}>Add material</button></footer>
+  </dialog>
+}
+
 export function App() {
-  const dialog = use(s => s.dialog), tool = use(s => s.tool), name = use(s => s.name), dirty = use(s => s.dirty), stale = use(s => s.stale), note = use(s => s.toast), linked = use(s => !!s.file && !s.dirty)
+  const dialog = use(s => s.dialog), making = use(s => !!s.onMaterial), tool = use(s => s.tool), name = use(s => s.name), dirty = use(s => s.dirty), stale = use(s => s.stale), note = use(s => s.toast), linked = use(s => !!s.file && !s.dirty)
   const [split, setSplit] = useState(0.52), main = useRef<HTMLElement>(null)
   useEffect(() => {
     const d = window.desk
     d?.on('menu', (id: never) => run(id)); d?.on('open', (f: never) => void openFile(f)); d?.on('changed', (f: never) => onChanged(f))
     void d?.ready().then(f => (f ? openFile(f) : set({ dialog: 'new' })))
-    const stop = (e: DragEvent) => e.preventDefault(), drop = (e: DragEvent) => { e.preventDefault(); const f = e.dataTransfer?.files[0]; if (!f) return; /\.(pdf|ai|svg)$/i.test(f.name) ? void d?.dropped(f) : toast('Drop a PDF, AI or SVG file.', true) }
+    const stop = (e: DragEvent) => e.preventDefault(), drop = (e: DragEvent) => { e.preventDefault(); const f = e.dataTransfer?.files[0]; if (!f) return; /\.(pdf|ai|svg|dxf)$/i.test(f.name) ? void d?.dropped(f) : toast('Drop a PDF, AI, SVG or DXF file.', true) }
     window.addEventListener('dragover', stop); window.addEventListener('drop', drop)
     return () => { window.removeEventListener('dragover', stop); window.removeEventListener('drop', drop) }
   }, [])
   return (
     <div className="app">
       <header><div className="doc"><b>{name}</b>{dirty && <span>Edited</span>}{linked && <span title="Saving this file in another app updates the box here">Watching file</span>}</div>
-        <nav><button onClick={() => run('new')}>New</button><button onClick={() => run('open')}>Open</button><button onClick={() => run('illustrator')}>Edit in Illustrator</button><button onClick={() => run('export-glb')}>Export 3D</button><button className="primary" onClick={() => run('save')}>Save PDF</button></nav></header>
+        <nav><button onClick={() => run('new')}>New</button><button onClick={() => run('open')}>Open</button><button onClick={() => run('illustrator')}>Edit in Illustrator</button><button popoverTarget="exports" className="opens">Export</button>
+          <div id="exports" popover="auto" className="menu" onClick={e => e.currentTarget.hidePopover()}>{[['3D model', ['glb', 'GLB for KeyShot, Blender, web'], ['obj', 'OBJ'], ['stl', 'STL for 3D printing']], ['Cutting file', ['dxf', 'DXF for plotters and box makers'], ['svg', 'SVG for laser cutters']]].map(([title, ...items]) => <div key={title as string}><h3>{title}</h3>{(items as string[][]).map(([k, t]) => <button key={k} onClick={() => run(`export-${k}`)}>{t}</button>)}</div>)}</div><button className="primary" onClick={() => run('save')}>Save PDF</button></nav></header>
       {stale && <div className="banner" role="alert">This file changed on disk while you were editing.<button onClick={() => { dropDraft(); void reload() }}>Load the new version</button><button onClick={() => set({ stale: false })}>Keep mine</button></div>}
       <main ref={main} style={{ gridTemplateColumns: `44px minmax(260px, ${split}fr) 5px minmax(260px, ${1 - split}fr) 264px` }}>
         <div className="tools" role="toolbar" aria-label="Drawing tools">{TOOLS.map(([id, label, k, d]) => <button key={id} className={tool === id ? 'on' : ''} title={`${label} (${k})`} aria-label={label} aria-pressed={tool === id} onClick={() => set({ tool: id, nodes: [] })}><svg width="22" height="22"><path d={d} /></svg></button>)}</div>
         <Sheet2D />
         <div className="divider" onPointerDown={e => e.currentTarget.setPointerCapture(e.pointerId)} onPointerMove={e => { if (!e.buttons) return; const r = main.current!.getBoundingClientRect(); setSplit(Math.min(0.8, Math.max(0.2, (e.clientX - r.left - 44) / (r.width - 44 - 264)))) }} />
         <Stage3D />
-        <aside><StylesPanel /><SelectionPanel /><BoxPanel /><PartsPanel /><CheckPanel /></aside>
+        <aside><StylesPanel /><SelectionPanel /><BoxPanel /><PartsPanel /><CheckPanel /><ProductionPanel /></aside>
       </main>
       {note && <div className={`toast ${note.bad ? 'bad' : ''}`} role="status">{note.text}</div>}
       {dialog === 'new' && <NewDialog />}
+      {making && <MaterialDialog />}
     </div>
   )
 }

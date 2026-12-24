@@ -10,6 +10,9 @@ export interface Material {
   /** Below 1 the material is see-through */
   opacity?: number
   use: 'board' | 'add'
+  /** Goes in the box but is not made from sheet, so it is never cut or weighed */
+  packed?: boolean
+  own?: boolean
 }
 
 export const MATERIALS: Material[] = [
@@ -30,7 +33,10 @@ export const MATERIALS: Material[] = [
   { name: 'Felt', t: 2, color: '#8a8580', density: 200, use: 'add' },
   { name: 'Ribbon', t: 0.3, color: '#23252a', density: 500, use: 'add' },
   { name: 'Magnet', t: 1.5, color: '#8d949b', density: 7500, use: 'add' },
+  { name: 'Packed item', t: 10, color: '#6b7f8c', density: 0, use: 'add', packed: true },
 ]
+/** Add or replace a material of the user's own. */
+export function addMaterial(m: Material) { const i = MATERIALS.findIndex(x => x.name.toLowerCase() === m.name.toLowerCase()); if (i >= 0) MATERIALS[i] = m; else MATERIALS.push(m) }
 /** Look a material up by name. Unknown names are allowed and keep their own name. */
 export function material(name: string | undefined): Material {
   const known = MATERIALS.find(m => m.name.toLowerCase() === name?.trim().toLowerCase())

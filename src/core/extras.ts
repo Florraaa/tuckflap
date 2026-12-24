@@ -82,6 +82,7 @@ export const ITEMS: Item[] = [
   { id: 'film', group: 'Stick on', name: 'Clear film', hint: 'Behind a window', w: 60, h: 40, add: { material: 'Clear film', side: 'inside' } },
   { id: 'ribbon', group: 'Stick on', name: 'Ribbon', hint: 'Pull tab or lift strap', w: 80, h: 10, add: { material: 'Ribbon', side: 'inside' } },
   { id: 'magnet', group: 'Stick on', name: 'Magnet', hint: 'Round closure magnet', w: 10, h: 10, round: 'full', add: { material: 'Magnet', side: 'inside' } },
+  { id: 'item', group: 'Stick on', name: 'Packed item', hint: 'Something else in the box, such as a cable or a manual. Its thickness is its height', w: 40, h: 30, add: { material: 'Packed item', t: 10, side: 'inside' } },
   { id: 'peel', group: 'Take away', name: 'Peeled area', hint: 'One face of the board stripped off by hand, half the thickness unless you change it', w: 50, h: 15, add: { side: 'inside' } },
   { id: 'tear', group: 'Take away', name: 'Tear strip', hint: 'Two perforations across the panel; pulled off to open the box', w: 0, h: 8 },
   { id: 'window', group: 'Take away', name: 'Window', hint: 'Opening with round corners', w: 50, h: 30, round: 3 },

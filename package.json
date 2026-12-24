@@ -58,7 +58,8 @@
         "ext": [
           "pdf",
           "ai",
-          "svg"
+          "svg",
+          "dxf"
         ],
         "name": "Dieline",
         "role": "Editor",

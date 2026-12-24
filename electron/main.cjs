@@ -3,7 +3,7 @@ const { execFile } = require('node:child_process')
 const fs = require('node:fs')
 const path = require('node:path')
 
-const TYPES = [{ name: 'Dielines', extensions: ['pdf', 'ai', 'svg'] }]
+const TYPES = [{ name: 'Dielines', extensions: ['pdf', 'ai', 'svg', 'dxf'] }]
 const DEV = process.env.COMPOSER_DEV_URL
 let win = null, dirty = false, closing = false, watched = null, pending = null
 /** The page may only read or write paths the user picked through a dialog, a drop, or the Finder. */
@@ -13,7 +13,7 @@ const need = p => { if (typeof p !== 'string' || !granted.has(path.resolve(p))) 
 const send = (channel, ...args) => win?.webContents.send(channel, ...args)
 
 function openPath(file) {
-  if (!/\.(pdf|ai|svg)$/i.test(file)) return
+  if (!/\.(pdf|ai|svg|dxf)$/i.test(file)) return
   grant(file)
   if (win && !win.webContents.isLoading()) { send('open', file); win.show() } else { pending = file; if (app.isReady() && !win) createWindow() }
 }
@@ -82,13 +82,13 @@ app.whenReady().then(() => {
       item('New Box…', 'new', 'Cmd+N'), item('Open…', 'open', 'Cmd+O'), { role: 'recentDocuments', label: 'Open Recent', submenu: [{ role: 'clearRecentDocuments' }] }, { type: 'separator' },
       item('Save', 'save', 'Cmd+S'), item('Save As…', 'save-as', 'Shift+Cmd+S'), { type: 'separator' },
       item('Edit in Illustrator', 'illustrator', 'Shift+Cmd+I'), item('Show in Finder', 'reveal'), { type: 'separator' },
-      { label: 'Export 3D', submenu: [item('GLB…', 'export-glb', 'Shift+Cmd+E'), item('OBJ…', 'export-obj'), item('STL…', 'export-stl')] }, { type: 'separator' }, { role: 'close' }] },
+      { label: 'Export 3D', submenu: [item('GLB…', 'export-glb', 'Shift+Cmd+E'), item('OBJ…', 'export-obj'), item('STL…', 'export-stl')] }, { label: 'Export for Cutting', submenu: [item('DXF…', 'export-dxf'), item('SVG…', 'export-svg')] }, { type: 'separator' }, { role: 'close' }] },
     { label: 'Edit', submenu: [edit('Undo', 'undo', 'Cmd+Z', 'undo'), edit('Redo', 'redo', 'Shift+Cmd+Z', 'redo'), { type: 'separator' }, edit('Cut', 'cut', 'Cmd+X', 'cut'), edit('Copy', 'copy', 'Cmd+C', 'copy'), edit('Paste', 'paste', 'Cmd+V', 'paste'), item('Duplicate', 'duplicate', 'Cmd+D'), edit('Select All', 'select-all', 'Cmd+A', 'selectAll')] },
     { label: 'Drawing', submenu: [item('Split at Crossings', 'split'), item('Round Corner', 'fillet'), item('Mirror Left to Right', 'mirror-x'), item('Mirror Top to Bottom', 'mirror-y'), item('Rotate 90°', 'rotate'), { type: 'separator' }, item('Swap Mountain and Valley', 'swap'), item('Close Small Gaps', 'close-gaps')] },
-    { label: 'View', submenu: [item('Zoom Sheet to Fit', 'fit', 'Cmd+0'), item('Fold or Unfold', 'play', 'Cmd+Return'), { type: 'separator' }, { role: 'togglefullscreen' }, { role: 'toggleDevTools' }] },
+    { label: 'View', submenu: [item('Zoom Sheet to Fit', 'fit', 'Cmd+0'), item('Fold or Unfold', 'play', 'Cmd+Return'), { type: 'separator' }, item('Hold This Version for Comparison', 'compare-now'), item('Compare with File…', 'compare-file'), item('Stop Comparing', 'compare-off'), { type: 'separator' }, { role: 'togglefullscreen' }, { role: 'toggleDevTools' }] },
     { role: 'windowMenu' },
   ]))
-  if (process.argv.length > 1) { const f = process.argv.slice(1).find(a => /\.(pdf|ai|svg)$/i.test(a)); if (f) { grant(path.resolve(f)); pending = path.resolve(f) } }
+  if (process.argv.length > 1) { const f = process.argv.slice(1).find(a => /\.(pdf|ai|svg|dxf)$/i.test(a)); if (f) { grant(path.resolve(f)); pending = path.resolve(f) } }
   createWindow()
   app.on('activate', () => { if (!win) createWindow() })
 })

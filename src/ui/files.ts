@@ -1,9 +1,10 @@
 import * as pdfjs from 'pdfjs-dist'
 import workerUrl from 'pdfjs-dist/build/pdf.worker.min.mjs?url'
+import { readDxf, writeDxf, writeSvg } from '../core/cutfile'
 import { interpret, type Raw, type Role } from '../core/interpret'
 import { readPdf } from '../core/pdf-read'
 import { writePdf } from '../core/pdf-write'
-import { drawing, dropDraft, get, load, set, toast } from './store'
+import { compare, drawing, dropDraft, get, load, set, toast } from './store'
 import { readSvg } from './svg-read'
 import { stage } from './stage'
 
@@ -20,12 +21,13 @@ declare global {
 }
 pdfjs.GlobalWorkerOptions.workerSrc = workerUrl
 const desk = () => window.desk!
-const base = (f: string) => f.split('/').pop()!.replace(/\.(pdf|ai|svg)$/i, '')
+const base = (f: string) => f.split('/').pop()!.replace(/\.(pdf|ai|svg|dxf)$/i, '')
 const message = (e: unknown) => (e instanceof Error ? e.message.replace(/^Error invoking remote method '\w+': (Error: )?/, '') : String(e))
 
 async function parse(file: string): Promise<{ raw: Raw; ours: boolean }> {
   const data = await desk().read(file)
   if (/\.svg$/i.test(file)) return { raw: readSvg(new TextDecoder().decode(data)), ours: false }
+  if (/\.dxf$/i.test(file)) return { raw: readDxf(new TextDecoder().decode(data)), ours: false }
   const task = pdfjs.getDocument({ data: new Uint8Array(data), verbosity: 0 })
   try {
     const pdf = await task.promise, info = (await pdf.getMetadata()).info as { Creator?: string }
@@ -116,11 +118,12 @@ export async function save(as = false): Promise<boolean> {
   } catch (e) { toast(`Could not save: ${message(e)}`, true); return false }
 }
 
-export async function export3d(kind: 'glb' | 'obj' | 'stl') {
-  if (!get().sheet.parts.length) return toast('There is no closed panel to export yet.', true)
-  const file = await desk().chooseSave(`${get().name}.${kind}`, kind)
+export async function exportAs(kind: 'glb' | 'obj' | 'stl' | 'dxf' | 'svg') {
+  const { sheet, doc, plan } = get()
+  if (!sheet.parts.length) return toast('There is no closed panel to export yet.', true)
+  const file = await desk().chooseSave(`${get().name}${kind === 'dxf' || kind === 'svg' ? ' cutting' : ''}.${kind}`, kind)
   if (!file) return
-  try { await desk().write(file, await stage.export(kind)); toast(`Exported ${file.split('/').pop()}`) } catch (e) { toast(`Could not export: ${message(e)}`, true) }
+  try { await desk().write(file, kind === 'dxf' ? new TextEncoder().encode(writeDxf(doc, plan.layers)) : kind === 'svg' ? new TextEncoder().encode(writeSvg(doc, plan.layers)) : await stage.export(kind)); toast(`Exported ${file.split('/').pop()}`) } catch (e) { toast(`Could not export: ${message(e)}`, true) }
 }
 
 Object.assign(drawing, {
@@ -132,7 +135,12 @@ Object.assign(drawing, {
     try { await desk().illustrator(get().file!); toast('Save in Illustrator and the 3D view updates here.') } catch (e) { toast(message(e), true) }
   },
   reveal: () => (get().file ? desk().reveal(get().file!) : toast('Save the box first.')),
-  'export-glb': () => export3d('glb'), 'export-obj': () => export3d('obj'), 'export-stl': () => export3d('stl'),
+  ...Object.fromEntries((['glb', 'obj', 'stl', 'dxf', 'svg'] as const).map(k => [`export-${k}`, () => exportAs(k)])),
+  'compare-file': async () => {
+    const f = await desk().choose()
+    if (!f) return
+    try { const { raw } = await parse(f); compare(interpret(raw, remembered()).doc, base(f)) } catch (e) { toast(`Could not open ${f.split('/').pop()}: ${message(e)}`, true) }
+  },
 })
 export function onChanged(file: string) {
   if (file !== get().file || Date.now() - ownWrite < 1500) return

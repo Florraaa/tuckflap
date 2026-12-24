@@ -93,7 +93,7 @@ test('tape follows folds, and wraps over an edge on its own fold', () => {
   expect(over(0.1).report.stiff).toEqual([]); expect(over(2).report.stiff).toEqual([0])
   // Hanging 10 mm off the left edge, then folded up there by 90°
   const seal = run(wall({ segs: [...rect('add', -10, 20, 10, 30), line('valley', [0, 20], [0, 30], { step: 3 })], marks: [mark('add', [5, 25], { t: 0.1, material: 'Clear tape', side: 'outside', step: 2 })] }))
-  expect(seal.plan.stages.map(s => s.text)).toEqual(['Fold 1 panel', 'Stick on Clear tape', 'Fold over Clear tape'])
+  expect(seal.plan.stages.map(s => s.text)).toEqual(['Fold 1 panel', 'Apply clear tape', 'Fold over clear tape'])
   const free = seal.plan.joints.find(j => j.patch === 0)!; expect(free.parent).toBeLessThan(2); expect(free.child).toBe(2)
   const tip = new Vector3(-10, 25, -0.55).applyMatrix4(pose(seal.sheet, seal.plan, 3).frames[2]!), root = new Vector3(0, 25, -0.55).applyMatrix4(pose(seal.sheet, seal.plan, 3).frames[2]!)
   expect(tip.z - root.z).toBeCloseTo(10, 3); expect(tip.x - root.x).toBeCloseTo(0, 3)
@@ -161,10 +161,12 @@ describe('palette', () => {
 test('pieces added to a template follow it to a new size', () => {
   const make = TEMPLATES.find(t => t.id === 'mailer')!.make, spec = { block: [100, 80, 30] as [number, number, number], board: 1.5, clearance: 1, insert: 0 }, made = make(spec), s = buildSheet(made), base = s.parts[0].base, b = bounds(s.faces[base].loop.map(i => s.pts[i]))
   const full = coverPanel(s, base, 'add', 4, { t: 1 })!, small = shape(made, s, { id: 'magnet', w: 10, h: 10, turned: false, side: 'outside' }, [b.x0 + b.w / 4, b.cy])
-  const doc = { ...made, segs: [...made.segs, ...full.segs, ...small.segs], marks: [...made.marks, ...full.marks, ...small.marks] }; expect(follows(doc, made)).toBe(true)
-  doc.segs = doc.segs.map((g, i) => (i === made.segs.findIndex(x => x.step === 6) ? { ...g, angle: 45 } : g)); expect(follows(doc, made)).toBe(true)
+  const doc = { ...made, segs: [...made.segs, ...full.segs, ...small.segs], marks: [...made.marks, ...full.marks, ...small.marks] }; const same = (d: Doc) => follows(d, made, run(d).plan.layers); expect(same(doc)).toBe(true)
+  doc.segs = doc.segs.map((g, i) => (i === made.segs.findIndex(x => x.step === 6) ? { ...g, angle: 45 } : g)); expect(same(doc)).toBe(true)
   const out = carry(doc, made, make({ ...spec, block: [150, 80, 30] }))!, r = run(out), c = bounds(r.sheet.faces[r.sheet.parts[0].base].loop.map(i => r.sheet.pts[i])), [p, q] = r.plan.layers.patches
   expect(r.plan.layers.stray).toEqual([]); expect(bounds(p.outer).w).toBeCloseTo(c.w - 8, 3); expect(bounds(q.outer).w).toBeCloseTo(10, 3); expect(bounds(q.outer).cx).toBeCloseTo(c.x0 + c.w / 4, 3)
   expect(r.plan.joints.some(j => j.angle === 45)).toBe(true)
-  expect(follows({ ...made, segs: made.segs.map((g, i) => (i ? g : { ...g, p: [1, 1] as Pt })) }, made)).toBe(false)
+  expect(same({ ...made, segs: made.segs.map((g, i) => (i ? g : { ...g, p: [1, 1] as Pt })) })).toBe(false)
+  const seal = shape(made, s, { id: 'seal', w: 20, h: 40, turned: false, side: 'outside' }, [55, -31]), sealed = { ...made, segs: [...made.segs, ...seal.segs], marks: [...made.marks, ...seal.marks] }; expect(same(sealed)).toBe(true)
+  const wider = run(carry(sealed, made, make({ ...spec, block: [150, 80, 40] }))!); expect(wider.plan.layers.stray).toEqual([]); expect(wider.plan.layers.hinges.length).toBe(1)
 })

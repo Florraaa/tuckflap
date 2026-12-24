@@ -23,12 +23,16 @@ export interface Plan {
   packed: number
 }
 const TEAR_LAST = 1000
+/** Material names inside a sentence: "sticker", but "E-flute" */
+export const plain = (name: string) => (/^[A-Z]+-/.test(name) ? name : name.toLowerCase())
 const list = (names: string[]) => (names.length < 2 ? names.join('') : `${names.slice(0, -1).join(', ')} and ${names.at(-1)}`)
 
 export function planFold(sheet: Sheet, layers: Layers): Plan {
   const joints: Joint[] = [], used = new Set<number>()
   const around = sheet.faces.map(() => [] as number[])
   sheet.hinges.forEach((h, i) => { around[h.a].push(i); around[h.b].push(i) })
+  // Walk flat joints first, so panels split by a perforation stay one group instead of being reached around a corner
+  for (const a of around) a.sort((x, y) => +!!foldAngle(sheet.hinges[x].seg) - +!!foldAngle(sheet.hinges[y].seg))
   for (const part of sheet.parts) {
     const depth = new Map([[part.base, 0]]), queue = [part.base]
     while (queue.length) {
@@ -53,15 +57,15 @@ export function planFold(sheet: Sheet, layers: Layers): Plan {
   const partAt = sheet.parts.map((p, i) => (i ? p.mark?.step ?? lastFold + i / 1000 : -1)), tears = sheet.faces.filter(f => f.tear && f.part >= 0)
   const moments = new Map<number, { fold: number[]; add: string[]; peel: number; part: number[]; tear: string[]; tuck: string[] }>()
   const when = (at: number) => { if (!moments.has(at)) moments.set(at, { fold: [], add: [], peel: 0, part: [], tear: [], tuck: [] }); return moments.get(at)! }
-  for (const j of joints) if (j.angle) j.patch < 0 ? when(j.step).fold.push(j.child) : when(j.step).tuck.push(layers.patches[j.patch].material.name)
-  for (const p of layers.patches) if (p.step !== undefined && p.faces.length) p.kind === 'add' ? when(p.step).add.push(`${p.material.name}${sheet.faces[p.faces[0]].name ? ` on ${sheet.faces[p.faces[0]].name}` : ''}`) : when(p.step).peel++
+  for (const j of joints) if (j.angle) j.patch < 0 ? when(j.step).fold.push(j.child) : when(j.step).tuck.push(plain(layers.patches[j.patch].material.name))
+  for (const p of layers.patches) if (p.step !== undefined && p.faces.length) p.kind === 'add' ? when(p.step).add.push(`${plain(p.material.name)}${sheet.faces[p.faces[0]].name ? ` to ${sheet.faces[p.faces[0]].name}` : ''}`) : when(p.step).peel++
   partAt.forEach((at, i) => { if (i) when(at).part.push(i) })
   for (const f of tears) when(f.tear!.step ?? TEAR_LAST).tear.push(f.name ?? 'strip')
   const order = [...moments.keys()].sort((a, b) => a - b)
   const say = (names: (string | undefined)[], one: string) => { const known = [...new Set(names.filter((n): n is string => !!n))], rest = names.filter(n => !n).length; return known.length ? list(rest ? [...known, `${rest} more`] : known) : `${rest} ${one}${rest > 1 ? 's' : ''}` }
   const stages = order.map(at => {
     const m = moments.get(at)!, text = [
-      m.fold.length && `Fold ${say(m.fold.map(f => sheet.faces[f].name), 'panel')}`, m.add.length && `Stick on ${list([...new Set(m.add)])}`, m.tuck.length && `Fold over ${list([...new Set(m.tuck)])}`,
+      m.fold.length && `Fold ${say(m.fold.map(f => sheet.faces[f].name), 'panel')}`, m.add.length && `Apply ${list([...new Set(m.add)])}`, m.tuck.length && `Fold over ${list([...new Set(m.tuck)])}`,
       m.peel && `Peel ${m.peel} area${m.peel > 1 ? 's' : ''}`, m.part.length && `Place ${list(m.part.map(i => sheet.faces[sheet.parts[i].base].name ?? `part ${i + 1}`))}`, m.tear.length && `Tear off ${list([...new Set(m.tear)])}`].filter(Boolean).join('. ')
     return { at, text }
   })

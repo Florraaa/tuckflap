@@ -1,28 +1,12 @@
 import { PDFDocument, StandardFonts, degrees, rgb, type PDFFont, type PDFPage, appendBezierCurve, closePath, lineTo, moveTo, popGraphicsState, pushGraphicsState, setDashPattern, setLineWidth, setStrokingRgbColor, stroke } from 'pdf-lib'
 import { blockLabel, boardLabel, foldLabel, markLabel } from './interpret'
-import { outlines } from './layers'
-import { buildSheet, faceAt, inLoop } from './sheet'
+import { buildLayers, outlines } from './layers'
+import { layOut, production } from './production'
+import { buildSheet, chains, faceAt, inLoop } from './sheet'
 import { STYLE, bounds, dist, isFold, lerp, mapSeg, pt, segPoints, type Doc, type Kind, type Pt, type Seg } from './types'
 
 const rgbOf = (hex: string) => [1, 3, 5].map(i => parseInt(hex.slice(i, i + 2), 16) / 255) as [number, number, number]
 const INK = rgb(0.25, 0.25, 0.25)
-
-/** Join lines that share ends, so a cutter or Illustrator sees whole outlines rather than loose strokes. */
-export function chains(segs: Seg[]): Seg[][] {
-  const key = (p: Pt) => `${p[0].toFixed(3)},${p[1].toFixed(3)}`, ends = new Map<string, Seg[]>(), left = new Set(segs)
-  for (const s of segs) for (const p of [s.p, s.q]) ends.set(key(p), [...(ends.get(key(p)) ?? []), s])
-  const flip = (s: Seg): Seg => ({ ...s, p: s.q, q: s.p, ...(s.c && { c: [s.c[1], s.c[0]] as [Pt, Pt] }) })
-  const next = (p: Pt) => { const all = ends.get(key(p))!; const s = all.length === 2 ? all.find(x => left.has(x)) : undefined; if (s) left.delete(s); return s }
-  const out: Seg[][] = []
-  for (const s of segs) {
-    if (!left.delete(s)) continue
-    const chain = [s]
-    for (let n; (n = next(chain[chain.length - 1].q));) chain.push(key(n.p) === key(chain[chain.length - 1].q) ? n : flip(n))
-    for (let n; (n = next(chain[0].p));) chain.unshift(key(n.q) === key(chain[0].p) ? n : flip(n))
-    out.push(chain)
-  }
-  return out
-}
 
 /** Write the drawing at 1:1 following docs/DIELINE-RULES.md. Everything the reader needs is visible on page 1. */
 export async function writePdf(doc: Doc, title: string, views: { image: Uint8Array; caption: string }[] = []): Promise<Uint8Array> {
@@ -96,13 +80,34 @@ export async function writePdf(doc: Doc, title: string, views: { image: Uint8Arr
   })
   text('Fold label: 120° is the fold angle (90 if absent), #2 is the fold order.', 118, foot - 35, 2.1)
 
-  if (views.length) {
-    const p2 = pdf.addPage([pt(297), pt(210)]), cols = 2, cw = 128, ch = 84
-    text(ascii(`${title}: folding sequence`), 15, 197, 4.2, bold, p2)
-    for (const [i, v] of views.slice(0, 4).entries()) {
-      const img = await pdf.embedPng(v.image), k = Math.min(cw / img.width, ch / img.height), x = 15 + (i % cols) * (cw + 11), y = 105 - Math.floor(i / cols) * 95
+  // Folding and assembly, six pictures to a page
+  for (let start = 0; start < views.length; start += 6) {
+    const p2 = pdf.addPage([pt(297), pt(210)]), cw = 84, ch = 66
+    text(ascii(`${title}: folding sequence`), 15, 194, 4.2, bold, p2)
+    for (const [i, v] of views.slice(start, start + 6).entries()) {
+      const img = await pdf.embedPng(v.image), k = Math.min(cw / img.width, ch / img.height), x = 15 + (i % 3) * (cw + 7.5), y = 118 - Math.floor(i / 3) * 90
       p2.drawImage(img, { x: pt(x), y: pt(y), width: pt(img.width * k), height: pt(img.height * k) })
-      text(v.caption, x, y - 5, 2.8, font, p2)
+      const words = ascii(v.caption).split(' '), rows = ['']
+      for (const w of words) font.widthOfTextAtSize(`${rows[rows.length - 1]} ${w}`, pt(2.8)) > pt(cw) ? rows.push(w) : (rows[rows.length - 1] = `${rows[rows.length - 1]} ${w}`.trim())
+      rows.slice(0, 3).forEach((r, n) => text(r, x, y - 5 - n * 4, 2.8, font, p2))
+    }
+  }
+
+  // Cut list, with the glued-on pieces drawn 1:1 underneath
+  const layers = buildLayers(doc, sheet)
+  if (sheet.parts.length) {
+    const list = production(doc, sheet, layers), out = layOut(doc, layers.patches, 260), low = Math.min(0, ...out.map(o => o.at[1])), table = 32 + list.rows.length * 5.5, W3 = Math.max(297, ...out.map(o => o.at[0] + o.w + 30)), H3 = Math.max(210, table + 22 - low + 18), p3 = pdf.addPage([pt(W3), pt(H3)])
+    text(ascii(`${title}: what to cut`), 15, H3 - 16, 4.2, bold, p3)
+    const cols = [15, 60, 105, 130, 175, 195, 222], row = (cells: string[], y: number, f = font) => cells.forEach((c, i) => text(ascii(c), cols[i], y, 2.8, f, p3))
+    row(['Piece', 'Material', 'Thickness', 'Size, mm', 'Count', 'Area, cm²', 'Weight, g (est.)'], H3 - 26, bold)
+    list.rows.forEach((r, i) => row([r.what, r.material, `${+r.t.toFixed(2)} mm`, `${r.w.toFixed(1)} x ${r.h.toFixed(1)}`, String(r.count), (r.area * r.count).toFixed(1), r.weight.toFixed(1)], H3 - 32 - i * 5.5))
+    text(`Total ${list.weight.toFixed(0)} g. Cutting ${(list.cut / 1000).toFixed(2)} m, folding ${(list.fold / 1000).toFixed(2)} m.`, 15, H3 - 34 - list.rows.length * 5.5, 2.8, font, p3)
+    for (const o of out) {
+      for (const c of chains(o.segs)) {
+        const q = c.map(s => mapSeg(s, p => [pt(p[0] + 15), pt(p[1] + H3 - table - 14)])), closed = dist(q[0].p, q[q.length - 1].q) < 0.01
+        p3.pushOperators(pushGraphicsState(), setStrokingRgbColor(0, 0, 0), setLineWidth(pt(0.25)), moveTo(...q[0].p), ...q.map(s => (s.c ? appendBezierCurve(...s.c[0], ...s.c[1], ...s.q) : lineTo(...s.q))), ...(closed ? [closePath()] : []), stroke(), popGraphicsState())
+      }
+      text(ascii(`${o.patch.material.name} ${+o.patch.t.toFixed(2)} mm`), o.at[0] + 15, o.at[1] + H3 - table - 18.5, 2.4, font, p3)
     }
   }
   return pdf.save()

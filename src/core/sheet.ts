@@ -226,3 +226,20 @@ export function splitAtCrossings(segs: Seg[], which: Set<number>, id: () => numb
     return stops.slice(1).map((t, i) => ({ ...s, id: i ? id() : s.id, p: at(stops[i]), q: at(t) }))
   })
 }
+
+/** Join lines that share ends, so a cutter or Illustrator sees whole outlines rather than loose strokes. */
+export function chains(segs: Seg[]): Seg[][] {
+  const key = (p: Pt) => `${p[0].toFixed(3)},${p[1].toFixed(3)}`, ends = new Map<string, Seg[]>(), left = new Set(segs)
+  for (const s of segs) for (const p of [s.p, s.q]) ends.set(key(p), [...(ends.get(key(p)) ?? []), s])
+  const flip = (s: Seg): Seg => ({ ...s, p: s.q, q: s.p, ...(s.c && { c: [s.c[1], s.c[0]] as [Pt, Pt] }) })
+  const next = (p: Pt) => { const all = ends.get(key(p))!; const s = all.length === 2 ? all.find(x => left.has(x)) : undefined; if (s) left.delete(s); return s }
+  const out: Seg[][] = []
+  for (const s of segs) {
+    if (!left.delete(s)) continue
+    const chain = [s]
+    for (let n; (n = next(chain[chain.length - 1].q));) chain.push(key(n.p) === key(chain[chain.length - 1].q) ? n : flip(n))
+    for (let n; (n = next(chain[0].p));) chain.unshift(key(n.q) === key(chain[0].p) ? n : flip(n))
+    out.push(chain)
+  }
+  return out
+}

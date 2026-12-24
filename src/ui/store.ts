@@ -3,10 +3,12 @@ import { carry, follows } from '../core/carry'
 import { ITEMS, coverPanel, punch, shape, type Placing } from '../core/extras'
 import { inspect, plan as planOf, type Plan, type Report } from '../core/fold'
 import { outlines, type Patch } from '../core/layers'
+import { MATERIALS, addMaterial, type Material } from '../core/materials'
+import { production } from '../core/production'
 import type { Raw, Role, StyleRow } from '../core/interpret'
 import { buildSheet, closeGaps, faceAt, inLoop, splitAtCrossings, type Sheet } from '../core/sheet'
 import { TEMPLATES, type Spec } from '../core/templates'
-import { bounds, dist, emptyDoc, isBoard, isFold, mapSeg, newId, segPoints, type Doc, type Kind, type Mark, type Pt, type Seg } from '../core/types'
+import { bounds, dist, emptyDoc, isBoard, isFold, mapSeg, newId, segPoints, type Doc, type Kind, type Mark, type Pt, type Seg, type V3 } from '../core/types'
 
 export type Tool = 'select' | 'stretch' | 'line' | 'rect' | 'circle' | 'base' | 'glue' | 'measure' | 'place'
 export type Board = 'kraft' | 'white' | 'grey' | 'black'
@@ -30,10 +32,14 @@ export interface State {
   /** Set while the board is what a template produced; `made` is its untouched result */
   origin: { id: string; spec: Spec; made: Doc } | null
   dialog: 'new' | null
+  /** Set while a new material is being described; called with its name */
+  onMaterial: ((name: string) => void) | null
   /** The file changed on disk while there were unsaved edits here */
   stale: boolean
   toast: { text: string; bad?: boolean } | null
   colour: Board; xray: boolean; showBlock: boolean
+  /** Another version shown faintly underneath */
+  ghost: { name: string; segs: Seg[]; base: Pt; size: V3; weight: number } | null
   fit: number
   /** Goes up whenever a different drawing is loaded, so slow file work can tell it is out of date */
   session: number
@@ -44,8 +50,10 @@ const derive = (doc: Doc) => { const sheet = buildSheet(doc), plan = planOf(doc,
 const redraw = (doc: Doc) => { const d = derive(doc); return { ...d, t: state.t === state.plan.packed ? d.plan.packed : Math.min(state.t, d.plan.stages.length) } }
 let state: State = {
   ...derive(emptyDoc()), past: [], future: [], sel: new Set(), nodes: [], face: -1, hover: -1, tool: 'select', kind: 'cut', t: 0, placing: { id: 'strip', w: 60, h: 12, turned: false, side: 'inside' }, playing: false,
-  file: null, name: 'Untitled box', dirty: false, foreign: false, raw: null, roles: {}, styles: [], notes: [], origin: null, dialog: null, stale: false, toast: null, colour: 'kraft', xray: false, showBlock: true, fit: 0, session: 0,
+  file: null, name: 'Untitled box', dirty: false, foreign: false, raw: null, roles: {}, styles: [], notes: [], origin: null, dialog: null, onMaterial: null, stale: false, toast: null, colour: 'kraft', xray: false, showBlock: true, ghost: null, fit: 0, session: 0,
 }
+for (const m of (() => { try { return JSON.parse(localStorage.getItem('materials') ?? '[]') as Material[] } catch { return [] } })()) addMaterial(m)
+export function saveMaterial(m: Material) { addMaterial({ ...m, own: true }); localStorage.setItem('materials', JSON.stringify(MATERIALS.filter(x => x.own))) }
 const listeners = new Set<() => void>()
 export const get = () => state
 export function set(patch: Partial<State>) {
@@ -77,7 +85,8 @@ export const dropDraft = () => { clearTimeout(draftTimer); localStorage.removeIt
 export const preview = (doc: Doc) => set(redraw(doc))
 /** Apply a change as one undo step. `before` is the drawing at the start of a drag. */
 export function commit(doc: Doc, patch: Partial<State> = {}, before = state.doc) {
-  set({ ...redraw(doc), past: [...state.past.slice(-199), before], future: [], dirty: true, origin: state.origin && follows(doc, state.origin.made) ? state.origin : null, raw: null, styles: [], ...patch })
+  const next = redraw(doc)
+  set({ ...next, past: [...state.past.slice(-199), before], future: [], dirty: true, origin: state.origin && follows(doc, state.origin.made, next.plan.layers) ? state.origin : null, raw: null, styles: [], ...patch })
   keepDraft()
 }
 function travel(from: 'past' | 'future', to: 'past' | 'future') {
@@ -182,6 +191,13 @@ export function toggleMark(type: 'base' | 'glue', face: number, at: Pt) {
   commit({ ...doc, marks: [...doc.marks.filter(m => m !== old), { ...old, id: newId(), type: 'base', at }] })
 }
 
+export const baseCentre = (s: Sheet): Pt => { const p = s.parts[0], b = bounds(p ? s.faces[p.base].loop.map(i => s.pts[i]) : s.pts.length ? s.pts : [[0, 0]]); return [b.cx, b.cy] }
+/** Lay another version under this one, lined up on the base panel. */
+export function compare(doc: Doc, name: string) {
+  const d = derive(doc)
+  set({ ghost: { name, segs: doc.segs, base: baseCentre(d.sheet), size: d.report.size, weight: production(doc, d.sheet, d.plan.layers).weight } })
+}
+
 // ---- Added and removed areas ----
 
 /** Keep a new label clear of the ones already there, without leaving its outline. */
@@ -191,7 +207,7 @@ function clearLabel(marks: Mark[], segs: Seg[]): Mark[] {
   const b = bounds(loop), free = (p: Pt) => state.doc.marks.every(m => Math.abs(m.at[1] - p[1]) > 5 || Math.abs(m.at[0] - p[0]) > 18)
   return marks.map(m => { const spots = [0.5, 0.25, 0.75, 0.15, 0.85].flatMap(v => [0.5, 0.25, 0.75].map((u): Pt => [b.x0 + b.w * u, b.y0 + b.h * v])); return free(m.at) ? m : { ...m, at: spots.find(p => inLoop(p, loop) && free(p)) ?? m.at } })
 }
-export function place(at: Pt) {
+export function place(at: Pt, more = false) {
   const { doc, sheet, placing, plan } = state, item = ITEMS.find(i => i.id === placing.id)!, r = shape(doc, sheet, placing, at)
   if (!r.segs.length && !r.cut.length) return toast(item.edge ? 'Click close to a cut edge.' : 'Click on a panel.', true)
   let segs = doc.segs
@@ -199,7 +215,14 @@ export function place(at: Pt) {
   // A seal goes on once the box is closed, then folds over the edge
   const last = plan.stages[plan.packed - 1]?.at ?? 0
   const marks = item.id === 'seal' ? r.marks.map(m => ({ ...m, step: Math.floor(last) + 1 })) : r.marks, extra = item.id === 'seal' ? r.segs.map(s => (s.kind === 'valley' ? { ...s, step: Math.floor(last) + 2 } : s)) : r.segs
-  commit({ ...doc, segs: [...segs, ...extra], marks: [...doc.marks, ...(item.id === 'seal' ? marks : clearLabel(marks, extra))] }, { sel: new Set(marks.some(m => m.type !== 'tear') ? [...extra, ...marks].map(x => x.id) : []), face: -1 })
+  // A name that ends up on the strip belongs to the panel around it
+  const old = item.id === 'tear' && r.segs[0] ? doc.marks.map(m => {
+    const k = placing.turned ? 0 : 1, off = m.at[k] - at[k]
+    if (m.type === 'tear' || m.type === 'add' || m.type === 'peel' || Math.abs(off) > placing.h / 2 + 1) return m
+    const f = faceAt(sheet, m.at)
+    return f && f === faceAt(sheet, at) ? { ...m, at: [placing.h / 2 + 4, -placing.h / 2 - 4].map((d): Pt => (k ? [m.at[0], at[1] + d] : [at[0] + d, m.at[1]])).find(p => faceAt(sheet, p) === f) ?? m.at } : m
+  }) : doc.marks
+  commit({ ...doc, segs: [...segs, ...extra], marks: [...old, ...(item.id === 'seal' ? marks : clearLabel(marks, extra))] }, { sel: new Set(marks.some(m => m.type !== 'tear') ? [...extra, ...marks].map(x => x.id) : []), face: -1, ...(!more && { tool: 'select' }) })
 }
 export function cover(face: number, kind: 'add' | 'peel', margin: number, mark: Partial<Mark>) {
   const c = coverPanel(state.sheet, face, kind, margin, mark)
@@ -241,6 +264,7 @@ export const drawing: Record<string, () => void> = {
   'mirror-x': () => transform(c => p => [2 * c[0] - p[0], p[1]]), 'mirror-y': () => transform(c => p => [p[0], 2 * c[1] - p[1]]), rotate: () => transform(c => p => [c[0] - (p[1] - c[1]), c[1] + (p[0] - c[0])]),
   swap: () => patchSegs(target(), s => (isFold(s.kind) ? { ...s, kind: s.kind === 'valley' ? 'mountain' : 'valley' } : s)),
   'close-gaps': () => { const own = state.doc.segs.filter(s => isBoard(s.kind)), segs = [...closeGaps(own), ...state.doc.segs.filter(s => !isBoard(s.kind))], was = state.sheet.loose.length; commit({ ...state.doc, segs }); const now = state.sheet.loose.length; toast(now < was ? `Closed ${was - now} open end${was - now > 1 ? 's' : ''}.` : 'No gaps under 1 mm were found.') },
+  'compare-now': () => compare(state.doc, `${state.name}, as it was`), 'compare-off': () => set({ ghost: null }),
   fit: () => set({ fit: state.fit + 1 }), play: () => set({ playing: !state.playing }), new: () => set({ dialog: 'new' }),
 }
 const TEXT = new Set(['undo', 'redo', 'copy', 'cut', 'paste', 'select-all'])

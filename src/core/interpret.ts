@@ -22,14 +22,14 @@ const byDash = (dash: number[]): Kind => {
 export function classify(color: string, dash: number[], layer: string): { role: Role; unsure: boolean } {
   const [r, g, b] = [1, 3, 5].map(i => parseInt(color.slice(i, i + 2), 16) / 255), hi = Math.max(r, g, b), lo = Math.min(r, g, b), chroma = hi - lo
   const hue = !chroma ? 0 : (60 * (hi === r ? (g - b) / chroma : hi === g ? 2 + (b - r) / chroma : 4 + (r - g) / chroma) + 360) % 360
-  const grey = chroma < 0.2, look = byDash(dash), red = !grey && (hue < 20 || hue > 345), name = layer.trim().toLowerCase()
+  const grey = chroma < 0.2, look = byDash(dash), red = !grey && (hue < 20 || hue > 345), name = layer.trim().toLowerCase().replace(/[\s_-]+/g, ' ')
   const sure = (role: Role) => ({ role, unsure: false })
-  if (/^(notes?|dim(ension)?s?|legend|guides?|annotations?|artwork|text|labels?)$/.test(name)) return sure('ignore')
+  if (/^(notes?|dim(ension)?s?|legend|guides?|annotations?|artwork|text|labels?)$|^extra /.test(name)) return sure('ignore')
   if (/^(cuts?|cut ?(lines?|contour)|die ?cut|outline|knife|trim)$/.test(name)) return sure('cut')
-  if (/^mountain( ?folds?)?$/.test(name)) return sure('mountain')
-  if (/^valley( ?folds?)?$/.test(name)) return sure('valley')
+  if (/^((crease|halfcut|vgroove) )?mountain( ?folds?)?$/.test(name)) return sure('mountain')
+  if (/^((crease|halfcut|vgroove) )?valley( ?folds?)?$/.test(name)) return sure('valley')
   if (/^(perf|perforations?|tear)$/.test(name)) return sure('perf')
-  if (/^(add|add-?ons?|reinforcements?|stickers?|tape|glued?)$/.test(name)) return sure('add')
+  if (/^(add|add ?ons?|placement|reinforcements?|stickers?|tape|glued?)$/.test(name)) return sure('add')
   if (/^(peel|peeled)$/.test(name)) return sure('peel')
   if (/^(creases?|folds?|scores?|(crease|fold|score) ?lines?)$/.test(name)) return sure(red || look === 'mountain' ? 'mountain' : 'valley')
   if (grey) return sure(lo < 0.45 ? look : 'ignore')
