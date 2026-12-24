@@ -4,7 +4,7 @@ import { readDxf, writeDxf, writeSvg } from '../core/cutfile'
 import { classify, interpret, type Raw, type Role } from '../core/interpret'
 import { readPdf } from '../core/pdf-read'
 import { unprintable, writePdf } from '../core/pdf-write'
-import { compare, drawing, dropDraft, get, load, set, toast } from './store'
+import { compare, drawing, dropDraft, get, load, lostDraft, recover, set, toast } from './store'
 import { readSvg } from './svg-read'
 import { stage } from './stage'
 
@@ -54,6 +54,12 @@ export async function safeToReplace() { return !get().dirty || (await desk().ask
 let opening = 0
 export async function openFile(file: string) {
   if (!(await safeToReplace())) return
+  const lost = get().dirty ? null : lostDraft() // from a session that crashed; loading anything else would erase it
+  if (lost) {
+    const pick = await desk().ask(`Recover “${lost.name}” first?`, 'It has changes from last time that were never saved. Opening the file discards them.', ['Recover', 'Open the File', 'Cancel'])
+    if (pick === 0) return recover()
+    if (pick === 2) return get().doc.segs.length ? undefined : set({ dialog: 'new' })
+  }
   const mine = ++opening
   try {
     const { raw, ours, rules } = await parse(file)

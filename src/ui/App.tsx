@@ -11,7 +11,7 @@ import { onChanged, openFile, reload, safeToReplace, setRole } from './files'
 import { chains, faceAt, trimCuts } from '../core/sheet'
 import { Sheet2D } from './Sheet2D'
 import { stage } from './stage'
-import { DEFAULT_SPEC, commit, corner, cover, dropDraft, editPatch, fillet, fromTemplate, get, load, lostDraft, moveBy, offsetCopy, panelMark, patchFolds, patchSegs, pickedPatch, placePart, remove, resizePatch, run, saveMaterial, scaleAll, selectPatch, set, setKind, subscribe, toast, use, type Board, type Tool } from './store'
+import { DEFAULT_SPEC, commit, corner, cover, dropDraft, editPatch, fillet, fromTemplate, get, load, lostDraft, moveBy, offsetCopy, panelMark, patchFolds, patchSegs, pickedPatch, placePart, recover, remove, resizePatch, run, saveMaterial, scaleAll, selectPatch, set, setKind, subscribe, toast, use, type Board, type Tool } from './store'
 
 const KINDS: Kind[] = ['cut', 'valley', 'mountain', 'perf', 'add', 'peel']
 const fix = (v: number) => String(+v.toFixed(2))
@@ -277,7 +277,7 @@ function NewDialog() {
       <div className="left"><h1>What goes in the box?</h1><p>Measure the product as a plain block, lying flat.</p>
         <SpecFields spec={spec} onChange={setSpec} insert={TEMPLATES.find(t => t.id === id)?.usesInsert} />
         <div className="grow" />
-        {draft && <button className="wide" onClick={() => { const { doc, name, foreign } = draft; load(doc, { name, foreign, dirty: true }) }}>Recover “{draft.name}”</button>}
+        {draft && <button className="wide" onClick={recover}>Recover “{draft.name}”</button>}
         <button className="wide" onClick={() => { set({ dialog: null }); run('open') }}>Open a PDF, AI, SVG or DXF…</button>
         <button className="wide" onClick={() => go(() => { load({ ...emptyDoc(), block: spec.block, board: spec.board, material: spec.material ?? 'E-flute' }, { name: 'Untitled box', tool: 'line' }); void window.desk?.watch(null) })}>Blank sheet</button></div>
       <div className="right"><div className="cards">{TEMPLATES.map(t => <button key={t.id} className={id === t.id ? 'on' : ''} aria-pressed={id === t.id} onClick={() => setId(t.id)} onDoubleClick={make}><Thumb id={t.id} spec={spec} /><b>{t.name}</b><span>{t.note}</span></button>)}</div>

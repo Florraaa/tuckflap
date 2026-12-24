@@ -215,3 +215,13 @@ test.concurrent('saving never replaces another app’s version unasked, or claim
   const theirs = Buffer.from(await pdf.save()); writeFileSync(join(dir, 'shared2.pdf'), theirs); await page.locator('text=Keep mine').waitFor(); await confirm(2); await menu('save'); await page.waitForTimeout(400); expect(readFileSync(join(dir, 'shared2.pdf')).equals(theirs)).toBe(true)
   expect(errors).toEqual([]); await app.close()
 })
+
+test.concurrent('lost work is offered before a file replaces it, and comes back whole', opts, async () => {
+  const { app, page, errors, menu, answer, confirm } = await start(), lines = () => page.locator('.seg').count()
+  await page.click('text=Create box'); await menu('mirror-x'); await page.waitForTimeout(600); const n = await lines()
+  await page.reload(); await page.locator('text=Recover').waitFor(); await confirm(2); await answer(join(process.cwd(), 'examples/Tray.pdf')); await menu('open'); await page.waitForTimeout(300); expect(await page.locator('.doc b').innerText()).toBe('Untitled box')
+  await confirm(0); await menu('open'); await page.waitForFunction((n: number) => document.querySelectorAll('.seg').length === n, n)
+  // New lines must not share ids with recovered ones
+  await page.keyboard.press('a'); await page.locator('.palette button', { hasText: 'Reinforcing strip' }).click(); await click(page, 55, 60); expect(await lines()).toBe(n + 4); await page.keyboard.press('Backspace'); expect(await lines()).toBe(n)
+  expect(errors).toEqual([]); await app.close()
+})

@@ -76,8 +76,9 @@ export function toast(text: string, bad = false) { set({ toast: { text, bad } })
 const DRAFT = 'draft'
 let draftTimer = 0
 function keepDraft() {
+  if (!state.dirty) return dropDraft()
   clearTimeout(draftTimer)
-  draftTimer = window.setTimeout(() => { const { doc, name, file, dirty, foreign } = state; dirty ? localStorage.setItem(DRAFT, JSON.stringify({ doc, name, file, foreign })) : localStorage.removeItem(DRAFT) }, 400)
+  draftTimer = window.setTimeout(() => { const { doc, name, file, foreign } = state; localStorage.setItem(DRAFT, JSON.stringify({ doc, name, file, foreign })) }, 400)
 }
 /** Unsaved work from a session that ended without closing properly. */
 export const lostDraft = (): { doc: Doc; name: string; foreign: boolean } | null => { try { return JSON.parse(localStorage.getItem(DRAFT) ?? 'null') } catch { return null } }
@@ -99,6 +100,12 @@ function travel(from: 'past' | 'future', to: 'past' | 'future') {
 }
 export const undo = () => travel('past', 'future')
 export const redo = () => travel('future', 'past')
+
+/** Bring a lost draft back. Its ids are from an earlier session and may be in use by now, so everything gets a new one. */
+export function recover() {
+  const d = lostDraft(), fresh = <T extends { id: number }>(x: T): T => ({ ...x, id: newId() })
+  if (d) load({ ...d.doc, segs: d.doc.segs.map(fresh), marks: d.doc.marks.map(fresh) }, { name: d.name, foreign: d.foreign, dirty: true })
+}
 
 /** Start from a different drawing altogether. */
 export function load(doc: Doc, patch: Partial<State> = {}) {
