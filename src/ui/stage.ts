@@ -98,12 +98,13 @@ class Stage {
 
   /** Surface, edge and outline of a material. The board everything is made of by default takes the colour picked in the toolbar. */
   private look(m: Material, own: boolean): Look {
-    const { colour, xray } = this.s, key = `${m.name}|${own}|${colour}|${xray}`, had = this.looks.get(key)
+    const { colour, xray } = this.s, key = `${m.name}|${m.color}|${m.flute}|${m.opacity}|${own}|${colour}|${xray}`, had = this.looks.get(key)
     if (had) return had
     const c = own ? { face: new THREE.Color(m.color), edge: new THREE.Color(m.color).multiplyScalar(0.8), line: new THREE.Color(m.color).multiplyScalar(0.45) } : { face: new THREE.Color(BOARD[colour].face), edge: new THREE.Color(BOARD[colour].edge), line: new THREE.Color(BOARD[colour].line) }
     const opacity = Math.min(m.opacity ?? 1, xray ? 0.35 : 1), glass = { transparent: opacity < 1, opacity, depthWrite: opacity === 1 }
     if (m.flute) c.edge = c.face.clone()
     const look: Look = { skin: new THREE.MeshStandardMaterial({ ...FLAT, ...glass, color: c.face }), rim: new THREE.MeshStandardMaterial({ ...FLAT, ...glass, color: c.edge, map: m.flute ? flutes : null }), line: new THREE.LineBasicMaterial({ color: c.line, transparent: opacity < 1, opacity: Math.max(opacity, 0.5) }) }
+    look.skin.userData.opacity = look.rim.userData.opacity = m.opacity ?? 1
     this.looks.set(key, look)
     return look
   }
@@ -196,8 +197,9 @@ class Stage {
 
   /** One still per stage, for the assembly pages of the PDF. */
   snapshots(): { image: Uint8Array; caption: string }[] {
-    const { sheet, plan, t } = this.s
+    const s = this.s, { sheet, plan, t } = s
     if (!sheet.parts.length) return []
+    this.update({ ...s, face: -1, hover: -1, sel: new Set(), xray: false }) // no highlights on paper
     const keep = { pos: this.cam.position.clone(), target: this.orbit.target.clone(), ratio: this.gl.getPixelRatio(), size: this.gl.getSize(new THREE.Vector2()), aspect: this.cam.aspect }
     this.gl.setPixelRatio(1); this.gl.setSize(1280, 840, false); this.cam.aspect = 1280 / 840; this.cam.updateProjectionMatrix()
     const dir = new THREE.Vector3(0.5, -0.8, 0.65).normalize()
@@ -209,7 +211,7 @@ class Stage {
       return { image: Uint8Array.from(bin, ch => ch.charCodeAt(0)), caption }
     })
     this.gl.setPixelRatio(keep.ratio); this.gl.setSize(keep.size.x, keep.size.y); this.cam.aspect = keep.aspect; this.cam.updateProjectionMatrix()
-    this.cam.position.copy(keep.pos); this.orbit.target.copy(keep.target); this.orbit.update(); this.place(t); this.draw()
+    this.cam.position.copy(keep.pos); this.orbit.target.copy(keep.target); this.orbit.update(); this.update(s)
     return out
   }
 
@@ -217,7 +219,7 @@ class Stage {
   async export(kind: 'glb' | 'obj' | 'stl'): Promise<Uint8Array> {
     const { sheet } = this.s, root = new THREE.Group(); root.name = 'Box'
     const parts = sheet.parts.map((p, i) => { const g = new THREE.Group(); g.name = sheet.faces[p.base].name ?? `Part ${i + 1}`; root.add(g); return g }), paints = new Map<THREE.Material, THREE.Material>()
-    const paint = (m: THREE.MeshStandardMaterial, name: string) => { if (!paints.has(m)) paints.set(m, new THREE.MeshStandardMaterial({ name, color: m.color, roughness: 0.95, side: THREE.DoubleSide, transparent: !this.s.xray && m.transparent, opacity: this.s.xray ? 1 : m.opacity })); return paints.get(m)! }
+    const paint = (m: THREE.MeshStandardMaterial, name: string) => { if (!paints.has(m)) paints.set(m, new THREE.MeshStandardMaterial({ name, color: m.color, roughness: 0.95, side: THREE.DoubleSide, transparent: m.userData.opacity < 1, opacity: m.userData.opacity /* X-ray is only for looking */ })); return paints.get(m)! }
     const bake = (m: THREE.Mesh, name: string, mat: THREE.Material, to: THREE.Object3D) => { const geo = m.geometry.clone().applyMatrix4(m.matrixWorld); geo.deleteAttribute('uv'); const x = new THREE.Mesh(geo, mat); x.name = name; to.add(x) }
     for (const { piece, group, look } of this.pieces) if (group.visible) for (const m of group.children) if (m instanceof THREE.Mesh) { const name = this.materialOf(piece).m.name; bake(m, m.userData.skin ? group.name : `${group.name} edge`, m.userData.skin ? paint(look.skin, name) : paint(look.rim, `${name} edge`), parts[piece.part]) }
     for (const m of this.bends.children as THREE.Mesh[]) bake(m, m.name, paint(m.material as THREE.MeshStandardMaterial, 'Fold'), parts[m.userData.part])

@@ -2,7 +2,7 @@
 import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { PDFDocument, rgb } from 'pdf-lib'
+import { PDFDocument, PDFName, PDFRawStream, rgb } from 'pdf-lib'
 import type { Page } from 'playwright'
 import { expect, test } from 'vitest'
 import { pt } from '../src/core/types'
@@ -275,4 +275,11 @@ test.concurrent('windows shield the drawing, and line meanings outlast a new blo
   await page.locator('aside').getByLabel('Height').first().fill('12'); await page.keyboard.press('Enter'); await page.locator('select.unsure').selectOption('valley'); await page.waitForTimeout(100)
   expect(await side(page)).toContain('2 panels, 1 folds'); expect(await page.locator('aside').getByLabel('Height').first().inputValue()).toBe('12')
   expect(errors).toEqual([]); await app.close()
+})
+
+test.concurrent('PDF pictures show the box, not the selection or X-ray', opts, async () => {
+  const { app, page, errors, menu, answer } = await start(), save = async (name: string) => { await answer(join(dir, name)); await menu('save-as'); await toast(page, new RegExp(`Saved ${name}`)); const pdf = await PDFDocument.load(readFileSync(join(dir, name))); return pdf.context.enumerateIndirectObjects().map(([, o]) => o).filter((o): o is PDFRawStream => o instanceof PDFRawStream && String(o.dict.get(PDFName.of('Subtype'))) === '/Image').map(o => o.getContentsSize()) }
+  await page.click('text=Create box'); const plain = await save('plain.pdf'); expect(plain.length).toBeGreaterThan(5)
+  await click(page, 30, 50); await page.getByText('Reinforce panel').waitFor(); await page.getByText('X-ray').click(); expect(await save('picked.pdf')).toEqual(plain)
+  expect(await page.getByText('X-ray').getAttribute('aria-pressed')).toBe('true'); expect(errors).toEqual([]); await app.close()
 })
