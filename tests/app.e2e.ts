@@ -225,3 +225,14 @@ test.concurrent('lost work is offered before a file replaces it, and comes back 
   await page.keyboard.press('a'); await page.locator('.palette button', { hasText: 'Reinforcing strip' }).click(); await click(page, 55, 60); expect(await lines()).toBe(n + 4); await page.keyboard.press('Backspace'); expect(await lines()).toBe(n)
   expect(errors).toEqual([]); await app.close()
 })
+
+test.concurrent('SVG units, hidden layers, Inkscape layer names and clones', opts, async () => {
+  const { app, page, errors, menu, answer } = await start(); await page.click('dialog >> text=Blank sheet')
+  const edge = '<rect width="100" height="50" stroke="#000"/>', fold = '<path d="M50 0v50" stroke="#00f" stroke-dasharray="3 1.5"/>', size = /Outside 50.8 × 50.0 × 50.8/
+  const all: [string, string, RegExp][] = [
+    ['px', edge + fold, size], ['hidden', `${edge}${fold}<g style="display:none"><path d="M20 0v50" stroke="#00f" stroke-dasharray="3 1.5"/><text x="48" y="20" font-size="4">30°</text></g><g visibility="hidden"><path d="M30 0v50" stroke="#000"/></g>`, size],
+    ['inkscape', `${edge}<g xmlns:inkscape="http://www.inkscape.org/namespaces/inkscape" id="layer1" inkscape:label="Valley"><g id="g12"><path d="M50 0v50" stroke="#000"/></g></g><g id="layer2" inkscape:label="Guides" xmlns:inkscape="http://www.inkscape.org/namespaces/inkscape"><path d="M20 0v50" stroke="#000"/></g>`, size],
+    ['clone', `<defs><g id="half"><path d="M0 0H50M0 50H50" stroke="#000"/></g></defs><use href="#half"/><use href="#half" x="50"/><path d="M0 0V50M100 0V50" stroke="#000"/>${fold}`, size]]
+  for (const [name, body, want] of all) { const f = join(dir, `${name}.svg`); writeFileSync(f, `<svg xmlns="http://www.w3.org/2000/svg" width="377.953px" height="188.976" viewBox="0 0 100 50"><g fill="none">${body}</g></svg>`); await answer(f); await menu('open'); await page.waitForFunction((n: string) => document.querySelector('.doc b')!.textContent === n, name); await page.waitForTimeout(100); expect([name, await side(page)]).toEqual([name, expect.stringMatching(want)]) }
+  expect(errors).toEqual([]); await app.close()
+})
