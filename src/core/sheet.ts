@@ -136,10 +136,11 @@ export function buildSheet(doc: Doc): Sheet {
   const poly = (l: number[]) => l.map(i => pts[i])
   const within = (p: Pt, f: Face) => inLoop(p, poly(f.loop)) && !f.holes.some(h => inLoop(p, poly(h)))
 
-  const hinges: Hinge[] = [], group = faces.map(f => f.id), neighbours: [number, number][] = []
+  const hinges: Hinge[] = [], rim: number[] = [], group = faces.map(f => f.id), neighbours: [number, number][] = []
   const find = (i: number): number => (group[i] === i ? i : (group[i] = find(group[i])))
   edges.forEach((e, i) => {
     const a = faceOf[2 * i], b = faceOf[2 * i + 1]
+    if (a !== b && (a < 0 || b < 0)) rim.push(Math.max(a, b))
     if (a < 0 || b < 0 || a === b) return
     if (e.seg.kind === 'cut') return void neighbours.push([a, b])
     hinges.push({ a, b, u: e.u, v: e.v, seg: e.seg })
@@ -158,7 +159,10 @@ export function buildSheet(doc: Doc): Sheet {
     if (m.type === 'board') boards.set(find(f), m)
   }
 
-  const folded = new Set(hinges.map(h => find(h.a)))
+  // A fold that only runs on through a window does not make the waste inside it a part
+  const open = new Set(rim.map(find)), along = new Map<number, Set<number>>()
+  for (const h of hinges) along.set(h.seg.id, (along.get(h.seg.id) ?? new Set()).add(find(h.a)))
+  const folded = new Set(hinges.filter(h => open.has(find(h.a)) || along.get(h.seg.id)!.size === 1).map(h => find(h.a)))
   const offcut = (g: number) => !folded.has(g) && ![...bases.keys()].some(b => find(b) === g) &&
     (nested.has(g) || neighbours.some(([a, b]) => (find(a) === g && folded.has(find(b))) || (find(b) === g && folded.has(find(a)))))
   const parts: Part[] = []

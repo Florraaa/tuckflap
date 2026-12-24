@@ -10,6 +10,7 @@ import { bounds, dist, emptyDoc, newId, type Doc, type Kind, type Mark, type Pt 
 export const line = (kind: Kind, p: Pt, q: Pt, more = {}) => ({ id: newId(), kind, p, q, ...more })
 export const box = (x0: number, y0: number, x1: number, y1: number) => [line('cut', [x0, y0], [x1, y0]), line('cut', [x1, y0], [x1, y1]), line('cut', [x1, y1], [x0, y1]), line('cut', [x0, y1], [x0, y0])]
 const run = (doc: Doc) => { const sheet = buildSheet(doc), plan = planOf(doc, sheet); return { sheet, plan, report: inspect(doc, sheet, plan) } }
+const SPEC: Spec = { block: [100, 80, 30], board: 1.5, clearance: 1, insert: 0 }, template = (id: string, spec: Partial<Spec> = {}) => TEMPLATES.find(t => t.id === id)!.make({ ...SPEC, ...spec })
 
 test('two panels fold up to a right angle', () => {
   const doc = { ...emptyDoc(), board: 1, segs: [...box(0, 0, 100, 50), line('valley', [60, 0], [60, 50])] }
@@ -169,4 +170,18 @@ test('pieces added to a template follow it to a new size', () => {
   expect(same({ ...made, segs: made.segs.map((g, i) => (i ? g : { ...g, p: [1, 1] as Pt })) })).toBe(false)
   const seal = shape(made, s, { id: 'seal', w: 20, h: 40, turned: false, side: 'outside' }, [55, -31]), sealed = { ...made, segs: [...made.segs, ...seal.segs], marks: [...made.marks, ...seal.marks] }; expect(same(sealed)).toBe(true)
   const wider = run(carry(sealed, made, make({ ...spec, block: [150, 80, 40] }))!); expect(wider.plan.layers.stray).toEqual([]); expect(wider.plan.layers.hinges.length).toBe(1)
+})
+
+test('a window drawn across a fold is an opening, not another part', () => {
+  const doc = { ...emptyDoc(), segs: [...box(0, 0, 100, 50), line('valley', [60, 0], [60, 50]), ...box(50, 20, 70, 30)] }, { sheet, plan } = run(doc)
+  expect(sheet.parts.length).toBe(1); expect(plan.stages.length).toBe(1); expect(sheet.faces.filter(f => f.part < 0).length).toBe(2)
+  // A piece with a fold of its own, drawn inside a panel, still counts
+  expect(run({ ...emptyDoc(), segs: [...box(0, 0, 100, 100), line('valley', [80, 0], [80, 100]), ...box(20, 20, 60, 60), line('valley', [40, 20], [40, 60])] }).sheet.parts.length).toBe(2)
+})
+
+test('a tear strip leaves the openings it meets alone', () => {
+  const doc = TEMPLATES.find(t => t.id === 'tray')!.make(SPEC), at: Pt = [30, 25]
+  let sheet = buildSheet(doc); doc.segs = punch(doc.segs, sheet, shape(doc, sheet, { id: 'window', w: 40, h: 20, turned: false, side: 'inside' }, at).cut[0]); sheet = buildSheet(doc)
+  const strip = shape(doc, sheet, { id: 'tear', w: 0, h: 8, turned: false, side: 'inside' }, [80, 25]); doc.segs.push(...strip.segs); doc.marks.push(...strip.marks)
+  const after = run(doc); expect(after.sheet.parts.length).toBe(1); expect(after.report.clashes).toEqual([]); expect(strip.segs.length).toBe(4)
 })

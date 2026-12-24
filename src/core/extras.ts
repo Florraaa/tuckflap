@@ -105,7 +105,10 @@ function across(sheet: Sheet, at: Pt, width: number, turned: boolean): Seg[] {
     const p: Pt = [...at], q: Pt = [...at]; p[1 - k] += off; q[1 - k] += off; p[k] = (k ? b.y0 : b.x0) - 1; q[k] = (k ? b.y1 : b.x1) + 1
     const hits = loop.flatMap((a, i) => { const x = crossing(p, q, a, loop[(i + 1) % loop.length]); return x ? [lerp(p, q, x[0])] : [] }).sort((x, y) => x[k] - y[k])
     const lo = hits.filter(h => h[k] < at[k]).at(-1), hi = hits.find(h => h[k] > at[k])
-    return lo && hi ? [seg('perf', lo, hi)] : []
+    if (!lo || !hi) return []
+    // Nothing to perforate where a window or slot is already open
+    const stops = [lo, ...f.holes.flatMap(h => h.flatMap((v, i) => { const x = crossing(lo, hi, sheet.pts[v], sheet.pts[h[(i + 1) % h.length]]); return x ? [lerp(lo, hi, x[0])] : [] })), hi].sort((x, y) => x[k] - y[k])
+    return stops.slice(1).flatMap((s, i) => (dist(stops[i], s) > 0.05 && faceAt(sheet, lerp(stops[i], s, 0.5)) === f ? [seg('perf', stops[i], s)] : []))
   }
   return [...line(-width / 2), ...line(width / 2)]
 }
