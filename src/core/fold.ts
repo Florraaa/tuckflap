@@ -1,6 +1,6 @@
 import { Euler, Matrix4, Quaternion, Vector3 } from 'three'
 import { buildLayers, type Layers, type Piece } from './layers'
-import { inLoop, type Sheet } from './sheet'
+import { inLine, inLoop, type Sheet } from './sheet'
 import { bounds, foldAngle, type Doc, type Method, type Pt, type V3 } from './types'
 
 /** A turning line, as walked from the base outwards. Parent on the left of u→v. */
@@ -31,8 +31,11 @@ export function planFold(sheet: Sheet, layers: Layers): Plan {
   const joints: Joint[] = [], used = new Set<number>()
   const around = sheet.faces.map(() => [] as number[])
   sheet.hinges.forEach((h, i) => { around[h.a].push(i); around[h.b].push(i) })
-  // Walk flat joints first, so panels split by a perforation stay one group instead of being reached around a corner
-  for (const a of around) a.sort((x, y) => +!!foldAngle(sheet.hinges[x].seg) - +!!foldAngle(sheet.hinges[y].seg))
+  const pair = (i: number) => { const h = sheet.hinges[i]; return h.a < h.b ? `${h.a},${h.b}` : `${h.b},${h.a}` }, turns = (i: number) => !!foldAngle(sheet.hinges[i].seg)
+  // Walk flat joints first, so panels split by a perforation stay one group instead of being reached around a corner.
+  // Between two panels that also share a fold, the fold leads and the perforation only follows.
+  const bent = new Set(sheet.hinges.map((_, i) => i).filter(turns).map(pair)), turn = (i: number) => (turns(i) ? 1 : bent.has(pair(i)) ? 2 : 0)
+  for (const a of around) a.sort((x, y) => turn(x) - turn(y))
   for (const part of sheet.parts) {
     const depth = new Map([[part.base, 0]]), queue = [part.base]
     while (queue.length) {
@@ -47,9 +50,9 @@ export function planFold(sheet: Sheet, layers: Layers): Plan {
       }
     }
   }
-  const pair = (i: number) => { const h = sheet.hinges[i]; return h.a < h.b ? `${h.a},${h.b}` : `${h.b},${h.a}` }
-  const driven = new Set([...used].map(pair))
-  const closing = sheet.hinges.map((_, i) => i).filter(i => sheet.faces[sheet.hinges[i].a].part >= 0 && !driven.has(pair(i)))
+  // A second line between the same two panels follows along only when it runs in line with the first
+  const driven = new Map([...used].map(i => [pair(i), sheet.hinges[i]]))
+  const closing = sheet.hinges.map((_, i) => i).filter(i => { const h = sheet.hinges[i], d = driven.get(pair(i)); return sheet.faces[h.a].part >= 0 && !(d && inLine(sheet, d, h)) })
 
   const lastFold = Math.max(0, ...joints.filter(j => j.angle).map(j => j.step))
   for (const h of layers.hinges) joints.push({ hinge: -1, patch: h.patch, parent: h.parent, child: h.child, u: h.p, v: h.q, sign: h.seg.kind === 'mountain' ? -1 : 1, angle: foldAngle(h.seg), step: h.seg.step ?? (layers.patches[h.patch].step ?? lastFold) + 1, mid: (h.z0 + h.z1) / 2, t: h.z1 - h.z0 })

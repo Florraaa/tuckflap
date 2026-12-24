@@ -211,3 +211,10 @@ test('closing gaps leaves two creases drawn close together alone', () => {
   const segs = [...box(0, 0, 100, 50), line('valley', [60, 0], [60, 50]), line('valley', [60.8, 0], [60.8, 50])]
   expect(closeGaps(segs)).toEqual(segs)
 })
+
+test('a fold with a perforated stretch still folds, and two folds at an angle are reported', () => {
+  const mixed = run({ ...emptyDoc(), board: 1, segs: [...box(0, 0, 100, 50), line('valley', [60, 0], [60, 20]), line('perf', [60, 20], [60, 30]), line('valley', [60, 30], [60, 50])] })
+  expect(mixed.report.size.map(v => +v.toFixed(3))).toEqual([60.5, 50, 40.5]); expect(mixed.report.misfits).toEqual([])
+  const bentTwice = run({ ...emptyDoc(), segs: [...box(0, 0, 100, 100), line('valley', [60, 0], [60, 60]), line('valley', [60, 60], [0, 60])] })
+  expect(bentTwice.report.misfits.length).toBe(1)
+})

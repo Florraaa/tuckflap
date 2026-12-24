@@ -182,6 +182,12 @@ export function buildSheet(doc: Doc): Sheet {
   return { pts, edges, faces, hinges, parts, loose, idle }
 }
 
+/** True when two fold stretches lie on one straight line. */
+export function inLine(s: Sheet, a: Hinge, b: Hinge) {
+  const p = s.pts[a.u], q = s.pts[a.v], l = dist(p, q)
+  return [b.u, b.v].every(v => Math.abs((q[0] - p[0]) * (s.pts[v][1] - p[1]) - (q[1] - p[1]) * (s.pts[v][0] - p[0])) / l < Math.max(SNAP, dist(p, s.pts[v]) * 0.002))
+}
+
 /** Drop slits (a-b-a) from a loop so it can be filled. */
 function despike(loop: number[]) {
   const l = [...loop]
