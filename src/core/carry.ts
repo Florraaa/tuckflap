@@ -9,6 +9,31 @@ export function follows(doc: Doc, made: Doc, layers: Layers): boolean {
 }
 
 /**
+ * Recognise a template in a drawing that was read back from a file or a draft: `made` is the template built afresh from
+ * the numbers in the file. Gives the drawing in the template's own lines, or null when a line of the board has changed.
+ */
+export function relink(read: Doc, made: Doc): Doc | null {
+  // A file has its own origin: line the cuts up first
+  const [a, b] = [read, made].map(d => bounds(d.segs.filter(s => s.kind === 'cut').flatMap(s => [s.p, s.q]))), move = (p: Pt): Pt => [p[0] + b.cx - a.cx, p[1] + b.cy - a.cy]
+  if (!(Math.abs(a.w - b.w) < 0.05 && Math.abs(a.h - b.h) < 0.05)) return null
+  const doc: Doc = { ...read, segs: read.segs.map(s => mapSeg(s, move)), marks: read.marks.map(m => ({ ...m, at: move(m.at) })) }
+  const near = (a: Pt, b: Pt) => dist(a, b) < 0.02, left = new Set(doc.segs), ids = new Map<number, number>()
+  const segs = made.segs.map(m => {
+    const s = [...left].find(s => isBoard(s.kind) && !s.c === !m.c && ((near(s.p, m.p) && near(s.q, m.q)) || (near(s.p, m.q) && near(s.q, m.p))))
+    if (!s) return null
+    left.delete(s); ids.set(s.id, m.id)
+    const { angle, step, method, kind } = s
+    return { ...m, kind, angle, step, method }
+  })
+  if (segs.some(s => !s)) return null
+  const sheet = buildSheet(doc), used = new Set<Mark>(), face = (m: Mark) => faceAt(sheet, m.at)?.id
+  // The writer may have moved a label aside, so labels are matched by the panel they are on
+  const marks = made.marks.flatMap((m): Mark[] => { const f = face(m), o = doc.marks.find(d => d.type === m.type && !used.has(d) && f !== undefined && face(d) === f); if (!o) return []; used.add(o); return [{ ...o, id: m.id, at: m.at }] })
+  const back: Doc = { ...doc, segs: [...(segs as Doc['segs']), ...left], marks: [...marks, ...doc.marks.filter(m => !used.has(m))], drawn: made.drawn, drawnIn: made.drawnIn }
+  return follows(back, made, buildLayers(back, buildSheet(back))) ? back : null
+}
+
+/**
  * Rebuild a template at another size and keep what the user put on it. Pieces that span most of a panel stretch with
  * it and keep their margins; smaller ones keep their size and their relative position. Changed line kinds, glue marks and
  * assembly settings stay as the user left them.
@@ -49,7 +74,7 @@ export function carry(doc: Doc, made: Doc, next: Doc): Doc | null {
       ...(!same(u.pos ?? zero, o.pos ?? zero) && { pos: (n.pos ?? zero).map((v, k) => v + (u.pos ?? zero)[k] - (o.pos ?? zero)[k]) as V3 }) }]
   })
   return {
-    ...next, grain: doc.grain,
+    ...next, grain: doc.grain, load: doc.load,
     segs: [...next.segs.map((s, i) => { const u = board[i], o = made.segs[i]; return u.kind !== o.kind || (isFold(u.kind) && (u.angle !== o.angle || u.step !== o.step || u.method !== o.method)) ? { ...s, kind: u.kind, angle: u.angle, step: u.step, method: u.method } : s }), ...doc.segs.filter(s => !own.has(s.id)).map(s => { const go = moved.get(s.id); return go ? mapSeg(s, go) : s })],
     marks: [...template, ...marks],
   }

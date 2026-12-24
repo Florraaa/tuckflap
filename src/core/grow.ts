@@ -32,8 +32,16 @@ export function freeEdges(doc: Doc, sheet: Sheet, ids: Set<number>): Edge[] {
   })
 }
 
+export type Flap = 'panel' | 'glue' | 'tuck'
+/** What an edge is most likely to need: a wall on the base, a lid opposite the base on a wall, a glue flap on a wall's side, a tuck on a lid. */
+export function guess(sheet: Sheet, e: Edge): Flap {
+  if (e.onBase) return 'panel'
+  const base = sheet.parts[sheet.faces[e.face].part].base, wall = sheet.hinges.some(h => foldAngle(h.seg) && ((h.a === e.face && h.b === base) || (h.b === e.face && h.a === base)))
+  return !wall ? 'tuck' : e.stretch ? 'panel' : 'glue'
+}
 /** Length to suggest for a new panel: a wall as tall as the block, or a lid that reaches the outside of the wall across. */
-export function suggest(doc: Doc, sheet: Sheet, e: Edge): number {
+export function suggest(doc: Doc, sheet: Sheet, e: Edge, as: Flap = 'panel'): number {
+  if (as !== 'panel') return Math.round(Math.max(6, Math.min(15, dist(e.p, e.q) * 0.5)))
   const b = bounds(sheet.faces[sheet.parts[sheet.faces[e.face].part].base].loop.map(i => sheet.pts[i]))
   if (e.onBase) { // the same room above the block as the base leaves around it
     const room = Math.min(b.w - doc.block[0], b.h - doc.block[1]) / 2 - foldRoom(e.t)
@@ -43,17 +51,18 @@ export function suggest(doc: Doc, sheet: Sheet, e: Edge): number {
 }
 
 /** Turn cut edges into folds with a panel behind each. Its ends stand back so that neighbours do not fill the same corner. */
-export function addPanels(doc: Doc, sheet: Sheet, ids: Set<number>, length: number): { doc: Doc; ends: number[]; skipped: number } {
-  const edges = freeEdges(doc, sheet, ids), made: Pt[][] = [], ends: number[] = [], grown = new Map<Seg, { a: number; b: number; segs: Seg[] }[]>(), based = new Map<number, Mark>()
+export function addPanels(doc: Doc, sheet: Sheet, ids: Set<number>, length: number, as: Flap = 'panel'): { doc: Doc; ends: number[]; skipped: number } {
+  const edges = freeEdges(doc, sheet, ids), made: Pt[][] = [], ends: number[] = [], grown = new Map<Seg, { a: number; b: number; segs: Seg[] }[]>(), based = new Map<number, Mark>(), glued: Mark[] = []
   const cut = (p: Pt, q: Pt): Seg[] => (dist(p, q) > 0.001 ? [{ id: newId(), kind: 'cut', p, q }] : []), board = sheet.edges.map((e): Pt[] => [sheet.pts[e.u], sheet.pts[e.v]])
   const meets = (box: Pt[], line: Pt[]) => line.some(p => inLoop(p, box)) || line.slice(1).some((q, i) => box.some((p, k) => crossing(line[i], q, p, box[(k + 1) % 4])))
   for (const { seg, p, q, out, face, t, stretch, onBase } of edges) {
-    const l = dist(p, q), back = foldRoom(t), at = (u: number, d: number): Pt => { const m = u <= 0 ? p : u >= l ? q : lerp(p, q, u / l); return [m[0] + out[0] * d, m[1] + out[1] * d] }, far = stretch + length
-    const box = [at(back + 0.05, 0.15), at(l - back - 0.05, 0.15), at(l - back - 0.05, far), at(back + 0.05, far)]
+    const l = dist(p, q), back = foldRoom(t), at = (u: number, d: number): Pt => { const m = u <= 0 ? p : u >= l ? q : lerp(p, q, u / l); return [m[0] + out[0] * d, m[1] + out[1] * d] }, far = stretch + length, slope = as === 'glue' ? Math.min(length, (l - 2 * back) * 0.35) : as === 'tuck' ? Math.min(3, length * 0.4, (l - 2 * back) * 0.2) : 0 // slanted ends stay clear of the next wall
+    const box = [at(back + 0.05, 0.15), at(l - back - 0.05, 0.15), at(l - back - slope - 0.05, far), at(back + slope + 0.05, far)]
     if (l < 2 * back + 1 || faceAt(sheet, at(l / 2, far / 2)) || board.some(b => meets(box, b)) || made.some(o => meets(box, [...o, o[0]]) || inLoop(box[0], o))) continue // too short, or something is in the way
     made.push(box)
-    const end = cut(at(back, far), at(l - back, far)), start = project(p, seg.p, seg.q)[0]
-    grown.set(seg, [...(grown.get(seg) ?? []), { a: start, b: start + l / dist(seg.p, seg.q), segs: [...cut(p, at(0, stretch)), ...cut(at(0, stretch), at(back, stretch)), { id: newId(), kind: 'valley', p: at(back, stretch), q: at(l - back, stretch) }, ...cut(at(back, stretch), at(back, far)), ...end, ...cut(at(l - back, far), at(l - back, stretch)), ...cut(at(l - back, stretch), at(l, stretch)), ...cut(at(l, stretch), q)] }])
+    if (as === 'glue') glued.push({ id: newId(), type: 'glue', at: at(l / 2, stretch + length / 2) })
+    const end = cut(at(back + slope, far), at(l - back - slope, far)), start = project(p, seg.p, seg.q)[0]
+    grown.set(seg, [...(grown.get(seg) ?? []), { a: start, b: start + l / dist(seg.p, seg.q), segs: [...cut(p, at(0, stretch)), ...cut(at(0, stretch), at(back, stretch)), { id: newId(), kind: 'valley', p: at(back, stretch), q: at(l - back, stretch) }, ...cut(at(back, stretch), at(back + slope, far)), ...end, ...cut(at(l - back - slope, far), at(l - back, stretch)), ...cut(at(l - back, stretch), at(l, stretch)), ...cut(at(l, stretch), q)] }])
     ends.push(end[0].id)
     // The base was the biggest panel; say so before a bigger wall takes its place
     const part = sheet.parts[sheet.faces[face].part], f = sheet.faces[part.base].loop.map(i => sheet.pts[i]), b = bounds(f)
@@ -65,5 +74,5 @@ export function addPanels(doc: Doc, sheet: Sheet, ids: Set<number>, length: numb
     const point = (t: number): Pt => (t <= 0 ? s.p : t >= 1 ? s.q : lerp(s.p, s.q, t)), sorted = g.sort((x, y) => x.a - y.a) // what is left of the line stays a cut
     return [...sorted.flatMap(({ a, segs }, i) => [...cut(point(i ? sorted[i - 1].b : 0), point(a)), ...segs]), ...cut(point(sorted.at(-1)!.b), point(1))]
   })
-  return { doc: { ...doc, segs, marks: [...doc.marks, ...based.values()] }, ends, skipped: edges.length - ends.length }
+  return { doc: { ...doc, segs, marks: [...doc.marks, ...based.values(), ...glued] }, ends, skipped: edges.length - ends.length }
 }

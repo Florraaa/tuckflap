@@ -1,22 +1,23 @@
 import { emptyDoc, newId, type Doc, type Kind, type Pt, type V3 } from './types'
 
-export interface Spec { block: V3; board: number; clearance: number; insert: number; material?: string }
+export interface Spec { block: V3; board: number; clearance: number; insert: number; material?: string; /** Space kept free under the product for foam and the like */ pad?: number }
 type Fold = { step?: number; angle?: number; kind?: Kind }
 
 /** Collects lines. Folds overwrite cuts where they coincide, so outlines can be drawn closed. */
 class Draft {
   doc: Doc
-  constructor(s: Spec) { this.doc = { ...emptyDoc(), block: s.block, board: s.board, ...(s.material && { material: s.material }) } }
+  constructor(s: Spec) { this.doc = { ...emptyDoc(), block: s.block, board: s.board, drawn: s.board, ...(s.material && { material: s.material, drawnIn: s.material }) } }
   cut(...ps: Pt[]) { for (let i = 1; i < ps.length; i++) if (ps[i][0] !== ps[i - 1][0] || ps[i][1] !== ps[i - 1][1]) this.doc.segs.push({ id: newId(), kind: 'cut', p: ps[i - 1], q: ps[i] }); return this }
   shape(...ps: Pt[]) { return this.cut(...ps, ps[0]) }
   rect(x0: number, y0: number, x1: number, y1: number) { return this.shape([x0, y0], [x1, y0], [x1, y1], [x0, y1]) }
   fold(p: Pt, q: Pt, f: Fold = {}) { this.doc.segs.push({ id: newId(), kind: f.kind ?? 'valley', p, q, ...(f.angle && { angle: f.angle }), ...(f.step && { step: f.step }) }); return this }
   base(at: Pt, more: { pos?: V3; rot?: V3; via?: 'x' | 'y' | 'z' } = {}) { this.doc.marks.push({ id: newId(), type: 'base', at, ...more }); return this }
+  name(text: string, at: Pt) { this.doc.marks.push({ id: newId(), type: 'name', at, text }); return this }
   glue(at: Pt) { this.doc.marks.push({ id: newId(), type: 'glue', at }); return this }
 }
 
 /** Open tray. Corner tabs glue inside the front and back walls. Returns its crease-to-crease size. */
-function trayAt(d: Draft, ox: number, oy: number, inX: number, inY: number, wall: number, base: Parameters<Draft['base']>[1] = {}, kind: Kind = 'valley') {
+function trayAt(d: Draft, ox: number, oy: number, inX: number, inY: number, wall: number, base: Parameters<Draft['base']>[1] = {}, kind: Kind = 'valley', names: { base: string; walls?: boolean } = { base: 'Tray' }) {
   const t = d.doc.board, X = inX + t, Y = inY + 3 * t, tab = Math.min(18, wall * 0.9, X * 0.4), in_ = Math.min(tab, wall) * 0.2
   const at = (x: number, y: number): Pt => [ox + x, oy + y]
   d.cut(at(0, 0), at(0, -wall), at(X, -wall), at(X, 0)).cut(at(0, Y), at(0, Y + wall), at(X, Y + wall), at(X, Y))
@@ -31,20 +32,21 @@ function trayAt(d: Draft, ox: number, oy: number, inX: number, inY: number, wall
       d.glue(at(x + (s * (clear + wall)) / 2, y + (o * tab) / 2))
     }
   }
-  d.base(at(X / 2, Y / 2), base)
+  d.base(at(X / 2, Y / 2), base).name(names.base, at(X / 2, Y / 2 + Math.min(10, Y / 4)))
+  if (names.walls) d.name('Front', at(X / 2, -wall / 2)).name('Back', at(X / 2, Y + wall / 2)).name('Left side', at(-wall / 2, Y / 2)).name('Right side', at(X + wall / 2, Y / 2))
   return { X, Y }
 }
 
 function tray(s: Spec) {
   const d = new Draft(s), c = 2 * s.clearance
-  trayAt(d, 0, 0, s.block[0] + c, s.block[1] + c, s.block[2] + s.clearance + s.board / 2)
+  trayAt(d, 0, 0, s.block[0] + c, s.block[1] + c, s.block[2] + s.clearance + s.board / 2, {}, 'valley', { base: 'Base', walls: true })
   return d.doc
 }
 
 function lidBox(s: Spec) {
   const d = new Draft(s), t = s.board, c = 2 * s.clearance, m = s.insert && 2 * Math.max(s.insert, t + 5), gap = 15 // a narrower insert would have no rim left around its window
   const inX = s.block[0] + c + m, inY = s.block[1] + c + m, wall = s.block[2] + s.clearance + t / 2
-  const base = trayAt(d, 0, 0, inX, inY, wall)
+  const base = trayAt(d, 0, 0, inX, inY, wall, {}, 'valley', { base: 'Base' })
   let x = base.X + 2 * wall + gap
   if (m) {
     // Platform: legs fold down (mountain), the block drops through the window
@@ -55,24 +57,24 @@ function lidBox(s: Spec) {
     d.fold(at(0, t), at(0, Y - t), { step: 2, kind: 'mountain' }).fold(at(X, t), at(X, Y - t), { step: 2, kind: 'mountain' })
     const [ax, ay] = at((X - w) / 2, (Y - h) / 2)
     d.rect(ax, ay, ax + w, ay + h)
-    d.base(at((X - w) / 4, Y / 2), { pos: [0, 0, t / 2 + leg] })
+    d.base(at((X - w) / 4, Y / 2), { pos: [0, 0, t / 2 + leg] }).name('Insert', at(X / 2, (Y - h) / 4))
     x = ox + X + leg + gap + wall
   }
   const lidWall = Math.min(wall, Math.max(15, wall * 0.6))
   // The lid slips over the base with 0.5 mm to spare on each side
-  trayAt(d, x - wall + lidWall, -1.5 * t - 0.5, inX + 2 * t + 1, base.Y + t + 1, lidWall, { pos: [0, 0, wall + t / 2], rot: [180, 0, 0] })
+  trayAt(d, x - wall + lidWall, -1.5 * t - 0.5, inX + 2 * t + 1, base.Y + t + 1, lidWall, { pos: [0, 0, wall + t / 2], rot: [180, 0, 0] }, 'valley', { base: 'Lid' })
   return d.doc
 }
 
 /** Wrap-around tube, open at both y ends. Base panel in the middle, glue flap under the top panel. */
-function tube(d: Draft, ox: number, oy: number, inX: number, inZ: number, len: number, base: Parameters<Draft['base']>[1] = {}) {
+function tube(d: Draft, ox: number, oy: number, inX: number, inZ: number, len: number, base: Parameters<Draft['base']>[1] = {}, name = 'Bottom') {
   const t = d.doc.board, X = inX + t, Z = inZ + 2 * t, flap = Math.min(15, X * 0.4), x = [-(Z - t) - flap, -(Z - t), 0, X, X + Z, X + Z + X + t / 2]
   const at = (px: number, py: number): Pt => [ox + px, oy + py]
   d.cut(at(x[1], 0), at(x[5], 0), at(x[5], len), at(x[1], len))
   const slant = Math.min(3, len / 4)
   d.cut(at(x[1], 0), at(x[0], slant), at(x[0], len - slant), at(x[1], len))
   d.fold(at(x[1], 0), at(x[1], len), { step: 1 }).fold(at(x[2], 0), at(x[2], len), { step: 2 }).fold(at(x[3], 0), at(x[3], len), { step: 2 }).fold(at(x[4], 0), at(x[4], len), { step: 3 })
-  d.base(at(X / 2, len / 2), base).glue(at((x[0] + x[1]) / 2, len / 2))
+  d.base(at(X / 2, len / 2), base).glue(at((x[0] + x[1]) / 2, len / 2)).name(name, at(X / 2, len / 2 + Math.min(10, len / 4))).name('Left side', at((x[1] + x[2]) / 2, len / 2)).name('Right side', at((x[3] + x[4]) / 2, len / 2)).name('Top', at((x[4] + x[5]) / 2, len / 2))
   return { X, Z, x }
 }
 
@@ -86,7 +88,7 @@ function trayAndSleeve(s: Spec) {
   const d = new Draft(s), t = s.board, c = 2 * s.clearance, wall = s.block[2] + s.clearance + t / 2, slip = 0.5
   const a = trayAt(d, 0, 0, s.block[0] + c, s.block[1] + c, wall)
   const inX = a.X + t + 2 * slip, inZ = wall + t / 2 + 2 * slip, left = inZ + t + Math.min(15, (inX + t) * 0.4)
-  tube(d, a.X + wall + 15 + left, -t / 2, inX, inZ, a.Y + t, { pos: [0, 0, -t - slip], via: 'y' })
+  tube(d, a.X + wall + 15 + left, -t / 2, inX, inZ, a.Y + t, { pos: [0, 0, -t - slip], via: 'y' }, 'Sleeve')
   return d.doc
 }
 
@@ -116,7 +118,7 @@ function tuckEnd(s: Spec, reverse: boolean) {
     }
     if (onBase) { lid(0); d.cut([X, end], [X, y(-t)]).cut([x1, y(-t)], [x1, y(t / 2)], [x2, y(t / 2)]) } else { lid(x1); d.cut([x1 + X, end], [x2, end]); d.cut([0, y(-t)], [0, y(t / 2)], [X, y(t / 2)], [X, y(-t)]) }
   }
-  d.base([X / 2, P / 2])
+  d.base([X / 2, P / 2]).name('Back panel', [X / 2, P / 2 + Math.min(10, P / 4)]).name('Left side', [x0 / 2, P / 2]).name('Right side', [X + Z / 2, P / 2]).name('Front panel', [x1 + X / 2, P / 2])
   if (reverse) d.doc.blockPos = [0, -t / 4, t] // the block rests on the tuck that slides in over the base, midway between front and back
   return d.doc
 }
@@ -149,17 +151,26 @@ function mailer(s: Spec) {
   const y1 = Y + hb, y2 = y1 + Y - t, k = 2.5 * t + 0.5, drop = Math.max(6, H * 0.7), r = Math.min(4, drop * 0.4)
   d.cut([t, y1], [0, y1], [0, y2], [k, y2], [k, y2 + drop - r], [k + r, y2 + drop], [X - k - r, y2 + drop], [X - k, y2 + drop - r], [X - k, y2], [X, y2], [X, y1], [X - t, y1])
   d.fold([t, y1], [X - t, y1], { step: 6 }).fold([k, y2], [X - k, y2], { step: 5 })
-  d.base([X / 2, Y / 2])
+  d.base([X / 2, Y / 2]).name('Bottom', [X / 2, Y / 2 + Math.min(10, Y / 4)]).name('Front', [X / 2, -hf / 2]).name('Back', [X / 2, Y + hb / 2]).name('Lid', [X / 2, (y1 + y2) / 2]).name('Lid tuck', [X / 2, y2 + drop / 2]).name('Left side', [-H / 2, Y / 2]).name('Right side', [X + H / 2, Y / 2])
   d.doc.blockPos = [0, t / 2, 0]
   return d.doc
 }
 
-export const TEMPLATES: { id: string; name: string; note: string; usesInsert?: boolean; make: (s: Spec) => Doc }[] = [
-  { id: 'mailer', name: 'Mailer', note: 'One piece, no glue. Rolled side walls, tuck front.', make: mailer },
-  { id: 'lidbox', name: 'Base and lid', note: 'Two glued trays, with an optional insert.', usesInsert: true, make: lidBox },
-  { id: 'traysleeve', name: 'Tray and sleeve', note: 'Tray slides into an open sleeve.', make: trayAndSleeve },
-  { id: 'rte', name: 'Tuck carton, reverse', note: 'Lids open from opposite faces.', make: s => tuckEnd(s, true) },
-  { id: 'ste', name: 'Tuck carton, straight', note: 'Both lids hinge from the back.', make: s => tuckEnd(s, false) },
-  { id: 'tray', name: 'Tray', note: 'Open tray with glued corners.', make: tray },
-  { id: 'sleeve', name: 'Sleeve', note: 'Open wrap-around band.', make: sleeve },
-]
+/** Room under the product: build for a taller one, then stand the real one on top of the padding. */
+const padded = (make: (s: Spec) => Doc) => (s: Spec): Doc => {
+  if (!s.pad) return make(s)
+  const [w, d, h] = s.block, doc = make({ ...s, block: [w, d, h + s.pad] })
+  return { ...doc, block: s.block, blockPos: [doc.blockPos[0], doc.blockPos[1], doc.blockPos[2] + s.pad] }
+}
+export const TEMPLATES: { id: string; name: string; note: string; usesInsert?: boolean; make: (s: Spec) => Doc }[] = ([
+  { id: 'mailer', name: 'Mailer', note: 'For posting. One piece, no glue, double side walls.', make: mailer },
+  { id: 'lidbox', name: 'Base and lid', note: 'For gifts and display. Lid lifts off, glued corners, optional insert.', usesInsert: true, make: lidBox },
+  { id: 'traysleeve', name: 'Tray and sleeve', note: 'For presentation. Tray slides out of a sleeve. Needs glue.', make: trayAndSleeve },
+  { id: 'rte', name: 'Tuck carton, reverse', note: 'For shelves. Ends open from opposite faces. Glue one seam.', make: s => tuckEnd(s, true) },
+  { id: 'ste', name: 'Tuck carton, straight', note: 'For shelves with a clean front. Both ends hinge from the back. Glue one seam.', make: s => tuckEnd(s, false) },
+  { id: 'tray', name: 'Tray', note: 'For display, or inside another box. No lid, glued corners.', make: tray },
+  { id: 'sleeve', name: 'Sleeve', note: 'A band around a product or box. Open ends, glue one seam.', make: sleeve },
+] as { id: string; name: string; note: string; usesInsert?: boolean; make: (s: Spec) => Doc }[]).map(t => ({ ...t, make: padded(t.make) }))
+const mmText = (v: number) => String(+v.toFixed(3))
+/** Printed in the file, so that a box opened again can still follow its numbers. */
+export const templateLabel = (id: string, s: Spec) => `TEMPLATE ${TEMPLATES.find(t => t.id === id)!.name}, clearance ${mmText(s.clearance)} mm${s.insert ? `, insert ${mmText(s.insert)} mm` : ''}${s.pad ? `, padding ${mmText(s.pad)} mm` : ''}`

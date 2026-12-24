@@ -1,5 +1,5 @@
 :root {
-  --bench: #dfe2e1; --panel: #f4f5f4; --sheet: #ffffff; --ink: #1c1d1f; --soft: #5f6467; --rule: #cbd0ce; --field: #ffffff; --hot: #d9560b; --hot-bg: #ffe9da; --bad: #b3261e; --bad-bg: #fbe4e1; --good: #22663f;
+  --bench: #dfe2e1; --panel: #f4f5f4; --sheet: #ffffff; --ink: #1c1d1f; --soft: #5f6467; --rule: #cbd0ce; --field: #ffffff; --line: #8b9290; --hot: #d9560b; --hot-bg: #ffe9da; --bad: #b3261e; --bad-bg: #fbe4e1; --good: #22663f;
   font: 12px/1.45 -apple-system, BlinkMacSystemFont, sans-serif; color: var(--ink); -webkit-font-smoothing: antialiased; user-select: none; cursor: default;
 }
 * { box-sizing: border-box }
@@ -42,7 +42,7 @@ main { flex: 1; min-height: 0; display: grid }
 .panel { fill: var(--sheet) }
 .panel.over { fill: #fff3ea }
 .panel.on { fill: #ffd9bd }
-.panel.bad { fill: var(--bad-bg) }
+.panel.bad { fill: var(--bad-bg); stroke: var(--bad); stroke-width: 1.5; vector-effect: non-scaling-stroke }
 .glue-bg { fill: #fff } .glue-line { stroke: #b9bfbc; stroke-width: 1.5 }
 .peel-line { stroke: #e000a0; stroke-width: .5; fill: none; opacity: .5 } .tear-bg { fill: #eef7f0 } .tear-line { stroke: #8cc7a2; stroke-width: 1 }
 .cover { pointer-events: none }
@@ -76,7 +76,7 @@ main { flex: 1; min-height: 0; display: grid }
 .seg-ctl button:first-child { border-radius: 5px 0 0 5px; margin-left: 0 } .seg-ctl button:last-child { border-radius: 0 5px 5px 0 }
 .swatches { display: flex; gap: 5px; align-items: center }
 .swatches button { width: 20px; height: 20px; padding: 0; border-radius: 50%; border: 1px solid #0003 }
-.swatches .kraft { background: #c29a6b } .swatches .white { background: #f4f3ef } .swatches .grey { background: #a9a9a4 } .swatches .black { background: #34353a }
+.swatches .own { background: conic-gradient(#c29a6b 0 33%, #f4f3ef 0 66%, #a9a9a4 0) } .swatches .kraft { background: #c29a6b } .swatches .white { background: #f4f3ef } .swatches .grey { background: #a9a9a4 } .swatches .black { background: #34353a }
 .swatches .on { box-shadow: 0 0 0 2px var(--panel), 0 0 0 4px var(--ink) }
 .empty { position: absolute; inset: 0; display: grid; place-content: center; margin: 0; padding: 30px; text-align: center; color: var(--soft); pointer-events: none }
 .timeline { position: absolute; left: 10px; right: 10px; bottom: 10px; display: flex; gap: 10px; align-items: center; background: var(--panel); border: 1px solid var(--rule); border-radius: 7px; padding: 6px 10px 6px 6px }
@@ -96,22 +96,24 @@ h2 { font-size: 12px; font-weight: 600; margin: 0 } p { margin: 0 }
 .hint { color: var(--soft); font-size: 11px }
 .row2 { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; align-items: end } .row3 { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px }
 .num { position: relative; display: grid; gap: 2px; min-width: 0 } .num span { color: var(--soft); font-size: 11px; white-space: nowrap }
-.num input { width: 100%; border: 1px solid var(--rule); border-radius: 4px; padding: 4px 24px 4px 6px; background: var(--field); user-select: text; font-variant-numeric: tabular-nums }
-.num i { position: absolute; right: 6px; bottom: 5px; font-style: normal; font-size: 10.5px; color: #787f7c; pointer-events: none }
+.num input { width: 100%; border: 1px solid var(--line); border-radius: 4px; padding: 4px 24px 4px 6px; background: var(--field); user-select: text; font-variant-numeric: tabular-nums }
+.num i { position: absolute; right: 6px; bottom: 5px; font-style: normal; font-size: 10.5px; color: var(--soft); pointer-events: none }
 .kinds { display: grid; gap: 3px } .kinds button { display: flex; align-items: center; gap: 9px; text-align: left; border-color: transparent; background: none; padding: 3px 7px }
 .kinds button:hover { background: #e4e7e5 } .kinds button.on { background: #fff; border-color: var(--ink); color: var(--ink) }
 .chips, .actions { display: flex; flex-wrap: wrap; gap: 4px } .chips button, .actions button { padding: 2px 7px; font-size: 11px }
 details { display: grid; gap: 6px } details > * + * { margin-top: 6px } summary { font-weight: 500 }
 .style { display: grid; grid-template-columns: 34px 1fr auto; gap: 7px; align-items: center } .style span { color: var(--soft); overflow: hidden; text-overflow: ellipsis; white-space: nowrap }
-select { border: 1px solid var(--rule); border-radius: 4px; background: var(--field); padding: 3px } select.unsure { border-color: var(--hot) }
+select { border: 1px solid var(--line); border-radius: 4px; background: var(--field); padding: 3px } select.unsure { border-color: var(--hot) }
 .fit { border-collapse: collapse; width: 100%; font-variant-numeric: tabular-nums } .fit caption { text-align: left; color: var(--soft); font-size: 11px; padding-bottom: 3px }
-.fit th { font-weight: 400; text-align: left; text-transform: capitalize; padding: 2px 0 } .fit td { text-align: right; padding: 2px 0 } .fit thead th { text-transform: none; color: var(--soft); font-size: 11px } .fit thead th:not(:first-child) { text-align: right }
+.fit th { font-weight: 400; text-align: left; padding: 2px 0 } .fit td { text-align: right; padding: 2px 0 } .fit thead th { color: var(--soft); font-size: 11px } .fit thead th:not(:first-child) { text-align: right }
 .pick select { width: 100%; padding: 4px } .choice { display: grid; gap: 2px } .choice > span { color: var(--soft); font-size: 11px } .choice .seg-ctl { display: flex } .choice .seg-ctl button { flex: 1; padding: 3px 4px }
 .palette { display: grid; gap: 4px } h3 { font-size: 11px; font-weight: 600; margin: 0; color: var(--soft) } .palette > div { display: flex; flex-wrap: wrap; gap: 4px } .palette button { padding: 3px 8px }
 .check { display: flex; gap: 7px; align-items: center } .check input { margin: 0; accent-color: var(--ink) } .on-it { display: grid; gap: 4px; justify-items: start }
 .fit .bad { color: var(--bad); font-weight: 600 }
 .issue { display: flex; gap: 8px; justify-content: space-between; align-items: center; padding-left: 9px; border-left: 3px solid #c0a13a } .issue.bad { border-color: var(--bad) }
-.ok { color: var(--good) }
+.ok { color: var(--good) } .issue { flex-wrap: wrap } .issue > :first-child { flex: 1 1 120px }
+.status { position: sticky; bottom: 0; width: 100%; border: 0; border-top: 1px solid var(--rule); border-radius: 0; background: var(--panel); padding: 9px 12px; text-align: left; font-weight: 600; white-space: normal } .status::before { content: ''; display: inline-block; width: 8px; height: 8px; border-radius: 50%; background: currentColor; margin-right: 8px } .status.ok { color: var(--good) } .status.warn { color: #7a5c00 } .status.bad { color: var(--bad) }
+.style .again { grid-column: 1 / -1 } .toast button { margin-left: 12px; color: var(--ink); -webkit-app-region: no-drag }
 .toast { position: fixed; left: 50%; bottom: 68px; transform: translateX(-50%); max-width: 520px; background: var(--ink); color: #fff; padding: 8px 14px; border-radius: 7px; z-index: 5 } .toast.bad { background: var(--bad) }
 
 dialog.new { width: min(980px, 94vw); height: min(690px, 92vh); padding: 0; border: 1px solid #a5acaa; border-radius: 10px; background: var(--panel); color: inherit; overflow: hidden; box-shadow: 0 24px 70px #0004 }
@@ -130,3 +132,11 @@ dialog footer { display: flex; justify-content: flex-end; gap: 8px; padding: 12p
 .versus { display: grid; gap: 2px; justify-items: start; padding-left: 9px; border-left: 3px solid #8a5bd6 }
 dialog.material { width: 330px; border: 1px solid #a5acaa; border-radius: 10px; padding: 18px; background: var(--panel); color: inherit; box-shadow: 0 24px 70px #0004 } dialog.material[open] { display: grid; gap: 10px }
 dialog.material footer { padding: 4px 0 0; border: 0 } input[type=color] { padding: 2px !important; height: 27px } button:disabled { opacity: .45 }
+
+.inside { position: absolute; left: 10px; top: 10px; padding: 3px 9px; border-radius: 5px; background: #f4f5f4d9; color: var(--soft); font-size: 11px; font-weight: 500 }
+.guide { stroke-dasharray: 5 4; opacity: .7; pointer-events: none }
+.sketch { width: 100%; height: auto; max-height: 96px } .sketch path { fill: none; stroke: var(--ink); stroke-width: 1.2; stroke-linejoin: round } .sketch text { font-size: 10.5px; fill: var(--soft); text-anchor: middle } .sketch .start { text-anchor: start } .sketch .end { text-anchor: end }
+dialog.helper { width: 470px; max-height: 88vh; overflow: auto } dialog.helper p { color: var(--ink) }
+.help { border-collapse: collapse; width: 100% } .help th { text-align: left; font-weight: 500; padding: 5px 12px 5px 0; white-space: nowrap; vertical-align: top } .help td { padding: 5px 0; color: var(--soft) } .help tr + tr > * { border-top: 1px solid var(--rule) } .help svg { margin-right: 6px }
+.skipped { fill: none; stroke-width: 1; opacity: .35; vector-effect: non-scaling-stroke; pointer-events: none }
+.cards .pic { position: relative; width: 100%; height: 116px } .cards .pic img { position: absolute; left: 0; top: 4px; width: 66%; height: 104px; object-fit: contain } .cards .pic svg { position: absolute; right: 0; bottom: 4px; width: 32%; height: 60px }

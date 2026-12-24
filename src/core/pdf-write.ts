@@ -1,5 +1,5 @@
 import { PDFDocument, StandardFonts, degrees, rgb, type PDFFont, type PDFPage, appendBezierCurve, closePath, lineTo, moveTo, popGraphicsState, pushGraphicsState, setDashPattern, setLineWidth, setStrokingRgbColor, stroke } from 'pdf-lib'
-import { blockLabel, boardLabel, foldLabel, markLabel } from './interpret'
+import { blockLabel, boardLabel, extraLabels, foldLabel, markLabel } from './interpret'
 import { buildLayers, outlines } from './layers'
 import { layOut, production } from './production'
 import { buildSheet, chains, faceAt, inLoop, project } from './sheet'
@@ -9,7 +9,7 @@ const rgbOf = (hex: string) => [1, 3, 5].map(i => parseInt(hex.slice(i, i + 2), 
 const INK = rgb(0.25, 0.25, 0.25)
 
 /** Write the drawing at 1:1 following docs/DIELINE-RULES.md. Everything the reader needs is visible on page 1. */
-export async function writePdf(doc: Doc, title: string, views: { image: Uint8Array; caption: string }[] = [], cutList = true): Promise<Uint8Array> {
+export async function writePdf(doc: Doc, title: string, views: { image: Uint8Array; caption: string }[] = [], cutList = true, more: { template?: string; /** The product size is not known, so none is written */ noBlock?: boolean } = {}): Promise<Uint8Array> {
   const pdf = await PDFDocument.create(), font = await pdf.embedFont(StandardFonts.Helvetica), bold = await pdf.embedFont(StandardFonts.HelveticaBold)
   pdf.setTitle(title); pdf.setCreator('Packaging Composer')
   const b = bounds(doc.segs.length ? doc.segs.flatMap(segPoints) : [[0, 0], [100, 100]]), side = 18, foot = 46
@@ -44,7 +44,7 @@ export async function writePdf(doc: Doc, title: string, views: { image: Uint8Arr
   // A label that ran off the page would lose letters on the way back in
   const reach = labels.map(l => { const w = font.widthOfTextAtSize(l.s, l.size) / 2 + 2, h = l.size / 2 + 2, c = Math.abs(Math.cos(l.angle)), n = Math.abs(Math.sin(l.angle)); return { x: l.at[0], y: l.at[1], w: c * w + n * h, h: n * w + c * h } })
   const left = Math.max(side, ...reach.map(l => b.x0 - l.x + l.w)), right = Math.max(side, ...reach.map(l => l.x + l.w - b.x1)), above = Math.max(side + 8, ...reach.map(l => l.y + l.h - b.y1)), below = Math.max(8, ...reach.map(l => b.y0 - l.y + l.h))
-  const W = Math.max(b.w + left + right, 215), H = b.h + above + foot + below, ox = (W - b.w - left - right) / 2 + left - b.x0, oy = foot + below - b.y0
+  const W = Math.max(b.w + left + right, 200), H = b.h + above + foot + below, ox = (W - b.w - left - right) / 2 + left - b.x0, oy = foot + below - b.y0
   const page = pdf.addPage([pt(W), pt(H)]), move = (p: Pt): Pt => [p[0] + ox, p[1] + oy]
   const text = (s: string, x: number, y: number, size: number, f: PDFFont = font, on: PDFPage = page) => on.drawText(s, { x: pt(x), y: pt(y), size: pt(size), font: f, color: INK })
   /** Rules and legend samples are thin fills, never strokes, so they cannot be mistaken for the dieline. */
@@ -79,9 +79,10 @@ export async function writePdf(doc: Doc, title: string, views: { image: Uint8Arr
   // Title block
   bar(side, foot - 4, W - 2 * side, 0.2)
   text(printable(title), side, foot - 11, 4.2, bold)
-  text(printable(boardLabel(doc)), side, foot - 18, 3); text(blockLabel(doc), side, foot - 23, 3)
-  text('Scale 1:1. Drawn from the inside of the box.', side, foot - 30, 2.4)
-  bar(side, foot - 36.5, 50, 0.6); bar(side, foot - 37.7, 0.2, 3); bar(side + 50, foot - 37.7, 0.2, 3); text('50 mm: measure this after printing', side + 53, foot - 37.2, 2.2)
+  text(printable(boardLabel(doc)), side, foot - 17, 3); if (!more.noBlock) text(blockLabel(doc), side, foot - 21.5, 3)
+  ;[...(more.template ? [more.template] : []), ...extraLabels(doc)].forEach((l, i) => text(l, i ? side + 48 * (i - 1) : side, foot - (more.template && !i ? 26 : 29.5), 2.4))
+  text('Scale 1:1. Drawn from the inside of the box: good side of the board face down.', side, foot - 33, 2.4)
+  bar(side, foot - 38.5, 100, 0.6); bar(side, foot - 39.7, 0.2, 3); bar(side + 100, foot - 39.7, 0.2, 3); text('Print at 100% (actual size), not "fit to page". This bar is then 100 mm long.', side, foot - 43.5, 2.4)
   const legend = (['cut', 'valley', 'mountain', 'perf', 'add', 'peel'] as const).filter(k => (k !== 'add' && k !== 'peel') || doc.segs.some(s => s.kind === k))
   legend.forEach((k, i) => {
     const st = STYLE[k], x = 118, y = foot - 9 - i * (legend.length > 4 ? 4.4 : 6), color = rgb(...rgbOf(st.color)), pattern = st.dash.length ? st.dash : [16, 0]

@@ -53,7 +53,7 @@ export function readSvg(source: string): Raw {
       }
       return getComputedStyle(e).visibility !== 'visible' ? null : names.find(l => !classify('#ffff00', [], l).unsure) ?? names[0] ?? ''
     }
-    const base = svg.getScreenCTM()!.inverse(), raw: Raw = { strokes: [], texts: [] }
+    const base = svg.getScreenCTM()!.inverse(), raw: Raw = { strokes: [], texts: [], ...(!/^(mm|cm|in|pt|pc)$/i.test(width?.[2] ?? '') && !/Adobe Illustrator/.test(source) && { guess: k }) }
     const at = (e: SVGGraphicsElement) => { const m = base.multiply(e.getScreenCTM()!); return (p: Pt): Pt => [(m.a * p[0] + m.c * p[1] + m.e) * k, -(m.b * p[0] + m.d * p[1] + m.f) * k] }
     for (const e of svg.querySelectorAll<SVGGraphicsElement>('path,line,polyline,polygon,rect,circle,ellipse')) {
       if (e.closest('defs,clipPath,symbol,mask,pattern,marker')) continue

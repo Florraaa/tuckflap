@@ -1,10 +1,12 @@
+import { readLength } from '../src/core/units'
 import { Vector3 } from 'three'
 import { describe, expect, test } from 'vitest'
 import { between, fitAdvice, inspect, lift, plan as planOf, pose } from '../src/core/fold'
 import { buildSheet, closeGaps, splitAtCrossings, wholeFolds } from '../src/core/sheet'
 import { carry, follows } from '../src/core/carry'
 import { ITEMS, clearOfHoles, coverPanel, plate, punch, shape } from '../src/core/extras'
-import { addPanels, basePanel, freeEdges, suggest } from '../src/core/grow'
+import { strength } from '../src/core/strength'
+import { addPanels, basePanel, freeEdges, guess, suggest } from '../src/core/grow'
 import { flip } from '../src/core/mirror'
 import { TEMPLATES, type Spec } from '../src/core/templates'
 import { bounds, dist, emptyDoc, newId, type Doc, type Kind, type Mark, type Pt } from '../src/core/types'
@@ -347,4 +349,29 @@ test('walls: one per panel along a long edge, none across each other, and the ba
   const flaps = grow([...box(0, 0, 150, 130), ...hole], s => hole.includes(s), 20); expect(flaps.sheet.parts.length).toBe(1); expect(flaps.sheet.loose).toEqual([])
   const tall = box(0, 0, 63.5, 63.5), t = grow(tall, () => true, 151.75, [60, 60, 150]); expect(Object.values(t.report.clearance).slice(0, 4).map(v => +v!.toFixed(2))).toEqual([1, 1, 1, 1]); expect(t.report.size[2]).toBeCloseTo(152.5)
   const d: Doc = { ...emptyDoc(), board: 0.4, block: [58, 11, 29] }, base = { ...d, ...basePanel(d, 0) }, s = buildSheet(base); expect(suggest(base, s, freeEdges(base, s, new Set(base.segs.map(x => x.id)))[0])).toBeCloseTo(29.2)
+})
+
+test('typed lengths are read in the units people use', () => {
+  for (const [raw, v] of [['42', 42], ['12,5', 12.5], ['4.2 cm', 42], ['10cm', 100], ['4in', 101.6], ['4"', 101.6], ['5 1/2 in', 139.7], ['1/2 in', 12.7], ['-3', -3]] as const) expect(readLength(raw)).toBeCloseTo(v, 6)
+  for (const raw of ['', 'wide', '4 kg', '1/0', '3x4']) expect(readLength(raw)).toBeNull()
+  expect(readLength('90°', '°')).toBe(90); expect(readLength('0.6 kg', 'g')).toBe(600); expect(readLength('5 in', '°')).toBeNull()
+})
+
+test('strength compares boards and says when it cannot judge', () => {
+  const run = (id: string, material: string, board: number, load = { g: 600, stack: 10 }) => { const doc = { ...TEMPLATES.find(t => t.id === id)!.make({ block: [150, 95, 42], board, clearance: 1, insert: 0, material }), load }, s = buildSheet(doc); return strength(doc, s, inspect(doc, s, planOf(doc, s)), 32) }
+  const m = run('mailer', 'E-flute', 1.5), b = m.boards.find(x => x.name === 'B-flute')!
+  expect(m.refuse).toBeNull(); expect(m.carries).toBeCloseTo(9 * 0.632, 6); expect(b.stack).toBeCloseTo(Math.SQRT2, 6); expect(b.floor).toBeCloseTo(4, 6); expect(m.weakest.map(w => w.side)).toEqual(['back', 'bottom', 'top'])
+  expect(run('tray', 'E-flute', 1.5).refuse).toMatch(/open/); expect(run('sleeve', 'E-flute', 1.5).refuse).toMatch(/open/); expect(run('mailer', 'Folding carton', 0.4).refuse).toMatch(/corrugated/); expect(run('mailer', 'E-flute', 1.5, { g: 600, stack: 1 }).carries).toBeNull()
+})
+
+test('padding lifts the product and leaves the rest of its room alone', () => {
+  for (const t of TEMPLATES) { const at = (pad?: number) => { const d = t.make({ block: [100, 80, 30], board: 1.5, clearance: 1, insert: 12, pad }), s = buildSheet(d); return { r: inspect(d, s, planOf(d, s)), d } }, a = at(), b = at(6); expect(b.d.block).toEqual([100, 80, 30]); expect(b.r.clashes).toEqual(a.r.clashes); expect(b.r.blockHits).toEqual([]); if (a.r.clearance.bottom !== null) expect(b.r.clearance.bottom! - a.r.clearance.bottom).toBeCloseTo(6, 1); if (a.r.clearance.top !== null) expect(b.r.clearance.top).toBeCloseTo(a.r.clearance.top!, 1) }
+})
+
+test('glue flaps and tucks get their own length and shape, on a hexagon too', () => {
+  const sides = (n: number, r: number): Doc => { const p = Array.from({ length: n }, (_, i): Pt => [r * Math.cos((i * 2 * Math.PI) / n), r * Math.sin((i * 2 * Math.PI) / n)]); return { ...emptyDoc(), segs: p.map((q, i) => ({ id: newId(), kind: 'cut' as const, p: q, q: p[(i + 1) % n] })) } }
+  const doc = sides(6, 60), walls = addPanels(doc, buildSheet(doc), new Set(doc.segs.map(s => s.id)), 30); expect(walls.ends.length).toBe(6)
+  const s = buildSheet(walls.doc), side = walls.doc.segs.find(x => x.kind === 'cut' && freeEdges(walls.doc, s, new Set([x.id])).some(e => guess(s, e) === 'glue'))!, e = freeEdges(walls.doc, s, new Set([side.id]))[0]
+  expect(suggest(walls.doc, s, e, 'glue')).toBe(15)
+  const flap = addPanels(walls.doc, s, new Set([side.id]), 10, 'glue'); expect(flap.ends.length).toBe(1); expect(buildSheet(flap.doc).faces.filter(f => f.glue).length).toBe(1)
 })

@@ -18,14 +18,14 @@ npm run test:app   # drives the real app
 
 ## Three ways to work
 
-**Start from a template.** Enter the block size, board and clearance, and pick a box. Change any number and the box follows, until you edit a line by hand.
+**Start from a template.** Enter the block size, board and clearance, and pick a box. Change any number, or the box type, and the box follows, also after saving and reopening. Cutting a hole or moving a line fixes the size; the app says so and offers Undo.
 
 **Draw it here.** Two ways to begin:
 
-- **Draw from a base panel** puts down the panel your block stands on, already sized for the clearance and the board. Press **Add 4 walls**, then select the top edge of a wall and press **Add panel** for a lid. The suggested lengths include what each fold uses up, and corners get relief.
-- **Blank sheet**: draw a closed outline in Cut, then add folds. Type a number while drawing to set an exact length (`120x60` for a rectangle). A line aimed roughly straight is drawn exactly straight. Any straight outside edge can grow a panel the same way.
+- **Draw from a base panel** puts down the panel your block stands on, already sized for the clearance and the board. Press **Add 4 walls**, then select the top edge of a wall and press **Add panel** for a lid. Other edges offer a glue flap or a tuck flap. The suggested lengths include what each fold uses up, and corners get relief.
+- **Blank sheet**: draw the bottom of the box with the rectangle tool, or the circle tool with a number of sides, then press **Add walls**. Type a number while drawing to set an exact length (`120x60` for a rectangle). A line aimed roughly straight is drawn exactly straight. Any straight outside edge can grow a panel the same way.
 
-**Draw it in Illustrator.** Open a PDF, AI, SVG or DXF, or press **Edit in Illustrator**. Each time you save there, the 3D view here updates. The line styles are in [docs/DIELINE-RULES.md](docs/DIELINE-RULES.md); the quickest start is to open a file from `examples/` and copy its lines.
+**Draw it in Illustrator.** Open a PDF, AI, SVG or DXF, or press **Edit in Illustrator**. Each time you save there, the 3D view here updates. The line styles are under Help, and in full in [docs/DIELINE-RULES.md](docs/DIELINE-RULES.md); the quickest start is to open a file from `examples/` and copy its lines.
 
 ## Keys
 
@@ -39,7 +39,7 @@ npm run test:app   # drives the real app
 | B | Mark the base panel | Pinch or Cmd + scroll | Zoom |
 | G | Mark a glue flap | Cmd + Return | Fold or unfold |
 
-Double-click a line to select everything joined to it.
+Double-click a line to select everything joined to it. Drag one line and the lines joined to it follow; hold Cmd to pull it off, or Option to drag a copy. Lengths can be typed in mm, cm or inches.
 
 **To make a box longer by hand:** press S, drag around the points on one side, and type the distance.
 
@@ -60,27 +60,32 @@ On a template, added pieces follow when you change the block size: large ones st
 
 ## Checks
 
-After every change the app reports the space on each side of the block, how many layers stand on that side, the outside size, panels or pieces that collide, thick pieces laid across a fold, folds that run the wrong way for the flutes or grain, folds that do not reach an edge, and open outlines. In a box you drew yourself it also says how much wider or deeper to make it when the block does not fit. Point at a panel to see its size between the folds and between its walls. Click a problem to see where it is.
+The line at the bottom of the side panel always says whether the box is all right, and Save and Export repeat it when something is wrong. After every change the app reports the space on each side of the block, how many layers stand on that side, the outside size, panels or pieces that collide, thick pieces laid across a fold, folds that run the wrong way for the flutes or grain, folds that do not reach an edge, open outlines, and a board that differs from the one the lines were drawn for. In a box you drew yourself it also says how much wider or deeper to make it when the block does not fit. Point at a panel to see its size between the folds and between its walls. Click a problem to see where it is.
+
+**Strength, rough estimate** names the weakest side, works out what the bottom box of a stack carries, and compares E-, B- and C-flute of the same grade: stacking strength goes with the square root of the thickness, stiffness with its square. It gives no load limit.
 
 ## Output
 
 - **PDF**: page 1 is the 1:1 dieline. The next pages show every step, then a cut list with the extra pieces at 1:1. Illustrator keeps only page 1; saving from the app adds the others again.
-- **Cutting files**: DXF or SVG, one layer per operation. Stuck-on pieces are laid out separately, never cut into the board.
+- **Paper template**: the drawing at full size on A4 or Letter pages, to print at 100% and tape together.
+- **Cutting files**: DXF or SVG, one layer per operation, with a note on what to cut and what to score. Stuck-on pieces are laid out separately, never cut into the board.
 - **Production** panel: weight, knife travel, and how many blanks fit on your stock sheet.
 - **Compare**: View > Hold This Version keeps the current shape as a purple outline while you change it. Compare with File does the same with another file.
+- **Picture**: PNG of the 3D view.
 - **3D**: GLB, OBJ or STL at the fold position on screen. The block is a separate object in GLB and OBJ, and is left out of STL.
 
 ## Limits
 
 - Panels are rigid. The app does not simulate bending, bulging or friction.
 - Curved folds stay flat.
-- Added walls are plain rectangles; glue tabs, tucks and dust flaps are drawn by hand or come with a template. Their lengths assume creases, not half cuts or V grooves.
+- Added walls are plain rectangles, and an added tuck flap lies outside the wall it meets unless the lid is made shorter. Their lengths assume creases, not half cuts or V grooves.
 - PDF labels hold Western European letters only; others are saved as `_`.
 - Weights use typical densities, and sheet counts use straight rows, not interlocking blanks. Treat both as estimates.
-- Layers per side is a count, not a strength rating.
+- Strength is a comparison between boards, not a rating, and says nothing about drops.
+- A template box with a hole cut in it cannot be resized by its numbers any more.
 - If folds form a closed ring, as in a folded web corner, the finished shape is checked but the panels can drift apart partway through the animation.
 - Spot colour names are not read, only their colour.
 
 ## Code
 
-`src/core` has no UI: `sheet.ts` turns lines into panels, `fold.ts` folds and checks them, `interpret.ts` holds the drawing rules, `pdf-read.ts` and `pdf-write.ts` handle files, `templates.ts` the boxes, `grow.ts` panels added to an edge, `mirror.ts` mirroring and turning, `layers.ts` everything stuck on or peeled off, `extras.ts` the palette, `cutfile.ts` DXF and SVG, `production.ts` the cut list. `src/ui` is the interface and `electron/` the Mac shell.
+`src/core` has no UI: `sheet.ts` turns lines into panels, `fold.ts` folds and checks them, `interpret.ts` holds the drawing rules, `pdf-read.ts` and `pdf-write.ts` handle files, `templates.ts` the boxes, `grow.ts` panels added to an edge, `mirror.ts` mirroring and turning, `layers.ts` everything stuck on or peeled off, `extras.ts` the palette, `strength.ts` the board comparison, `tiles.ts` the paper template, `units.ts` typed lengths, `cutfile.ts` DXF and SVG, `production.ts` the cut list. `src/ui` is the interface, with every check in `checks.ts`, and `electron/` the Mac shell.

@@ -65,11 +65,14 @@ export function planFold(sheet: Sheet, layers: Layers): Plan {
   partAt.forEach((at, i) => { if (i) when(at).part.push(i) })
   for (const f of tears) when(f.tear!.step ?? TEAR_LAST).tear.push(f.name ?? 'strip')
   const order = [...moments.keys()].sort((a, b) => a - b)
-  const say = (names: (string | undefined)[], one: string) => { const known = [...new Set(names.filter((n): n is string => !!n))], rest = names.filter(n => !n).length; return known.length ? list(rest ? [...known, `${rest} more`] : known) : `${rest} ${one}${rest > 1 ? 's' : ''}` }
+  // A glue flap folds first, the panel beside it next, and the one it holds two steps on; in a drawing without that rhythm, glue at the last fold
+  const gluing = new Map<number, number>()
+  for (const j of joints) if (j.patch < 0 && j.angle && sheet.faces[j.child].glue) { const at = moments.get(j.step + 2)?.fold.length ? j.step + 2 : lastFold; gluing.set(at, (gluing.get(at) ?? 0) + 1) }
+  const say = (names: (string | undefined)[], one: string) => { const known = [...new Set(names.filter((n): n is string => !!n))].sort(), rest = names.filter(n => !n).length; return known.length ? list(rest ? [...known, `${rest} more`] : known) : `${rest} ${one}${rest > 1 ? 's' : ''}` }
   const stages = order.map(at => {
     const m = moments.get(at)!, text = [
       m.fold.length && `Fold ${say(m.fold.map(f => sheet.faces[f].name), 'panel')}`, m.add.length && `Apply ${list([...new Set(m.add)])}`, m.tuck.length && `Fold over ${list([...new Set(m.tuck)])}`,
-      m.peel && `Peel ${m.peel} area${m.peel > 1 ? 's' : ''}`, m.part.length && `Place ${list(m.part.map(i => sheet.faces[sheet.parts[i].base].name ?? `part ${i + 1}`))}`, m.tear.length && `Tear off ${list([...new Set(m.tear)])}`].filter(Boolean).join('. ')
+      m.peel && `Peel ${m.peel} area${m.peel > 1 ? 's' : ''}`, m.part.length && `Place ${list(m.part.map(i => sheet.faces[sheet.parts[i].base].name ?? `part ${i + 1}`))}`, m.tear.length && `Tear off ${list([...new Set(m.tear)])}`, gluing.has(at) && `Glue the ${gluing.get(at)! > 1 ? `${gluing.get(at)} flaps` : 'flap'}`].filter(Boolean).join('. ')
     return { at, text }
   })
   const onlyTears = (at: number) => { const m = moments.get(at)!; return !m.fold.length && !m.add.length && !m.tuck.length && !m.peel && !m.part.length }
@@ -226,7 +229,7 @@ export interface Report {
   /** Free space on each side of the block, null when that side is open */
   clearance: Record<Side, number | null>
   /** Material standing between the block and the outside, typical over that side */
-  wall: Record<Side, { layers: number; t: number }>
+  wall: Record<Side, { layers: number; t: number; /** Some spots have no board at all */ holed?: boolean }>
   /** Rings of panels whose shared fold does not meet, mm apart */
   misfits: { hinge: number; gap: number }[]
   /** Add-ons too thick to follow a fold they cross */
@@ -310,7 +313,7 @@ export function inspect(doc: Doc, sheet: Sheet, plan: Plan): Report {
       }
       spots.push(spot)
     }
-    wall[side] = spots.sort((a, b) => a.t - b.t)[12]
+    spots.sort((a, b) => a.t - b.t); wall[side] = { ...spots[12], ...(spots[12].t > 0 && !spots[0].layers && { holed: true }) }
   })
 
   const misfits = plan.closing.flatMap(i => {

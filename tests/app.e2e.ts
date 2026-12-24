@@ -39,7 +39,7 @@ test.concurrent('draw a box by hand, save, reopen', opts, async () => {
   expect((await PDFDocument.load(readFileSync(file))).getPageCount()).toBe(3)
   await menu('open'); await page.locator('text=Lines in this file').waitFor()
   expect((await side(page)).match(/Outside .*/)![0]).toBe(before)
-  expect(before).toContain('panels, 2 folds')
+  expect(await side(page)).toContain('panels, 2 folds')
   expect(errors).toEqual([]); await app.close()
 })
 
@@ -49,14 +49,14 @@ test.concurrent('a template follows its numbers and exports 3D', opts, async () 
   await page.locator('dialog.new').getByLabel('Height').fill('30'); await page.locator('dialog.new .pick select').selectOption('New material…'); await page.locator('.material').getByLabel('Name').fill('Microflute'); await page.click('text=Add material'); expect(await page.locator('dialog.new .pick select').inputValue()).toBe('Microflute'); await page.locator('dialog.new .pick select').selectOption('E-flute')
   await page.click('.cards >> text=Base and lid'); await page.getByLabel('Insert margin').fill('12'); await page.keyboard.press('Enter'); await page.click('text=Create box')
   await page.locator('text=Assembly').waitFor()
-  expect(await side(page)).toContain('Folds cleanly')
+  expect(await side(page)).toContain('folds without colliding')
   await page.locator('aside').getByLabel('Width').first().fill('140'); await page.keyboard.press('Enter')
-  expect(await side(page)).toContain('Folds cleanly')
+  expect(await side(page)).toContain('folds without colliding')
   await shot(page, 'lidbox')
   await page.getByLabel('Fold position').fill('3.6'); await page.waitForTimeout(200); await shot(page, 'lidbox-open')
   for (const kind of ['glb', 'obj', 'stl']) { await answer(join(dir, `box.${kind}`)); await menu(`export-${kind}`); await toast(page, new RegExp(`Exported box.${kind}`)) }
   const glb = readFileSync(join(dir, 'box.glb')); expect(glb.subarray(0, 4).toString()).toBe('glTF')
-  const names = (JSON.parse(glb.subarray(20, 20 + glb.readUInt32LE(12)).toString()).nodes as { name: string }[]).map(n => n.name); expect(names).toContain('Block'); expect(names.join()).toMatch(/Part_?.?3/)
+  const names = (JSON.parse(glb.subarray(20, 20 + glb.readUInt32LE(12)).toString()).nodes as { name: string }[]).map(n => n.name); expect(names).toContain('Block'); expect(names.join()).toMatch(/Insert.*Lid/)
   expect(readFileSync(join(dir, 'box.stl')).readUInt32LE(80)).toBeGreaterThan(200)
   await answer(join(dir, 'lidbox.pdf')); await menu('save'); await toast(page, /Saved/)
   expect(errors).toEqual([]); await app.close()
@@ -75,11 +75,12 @@ test.concurrent('follows changes another app saves, and protects unsaved work', 
   await page.locator('text=Watching file').waitFor()
   expect(await side(page)).toMatch(/Outside 80.8 × 50.0 × 30.8/)
   await page.waitForTimeout(1100); writeFileSync(file, await draw(45, true)); await toast(page, /Reloaded/)
-  expect(await side(page)).toMatch(/Outside 80.8 × 50.0 × 45.8/); expect(await side(page)).toContain('don’t follow the drawing rules')
+  expect(await side(page)).toMatch(/Outside 80.8 × 50.0 × 45.8/); expect(await side(page)).toContain('not sure what some of these lines are')
   await page.locator('select.unsure').selectOption('mountain')
   await page.waitForFunction(() => document.querySelector('aside')!.textContent!.includes('3 panels, 2 folds'))
   await shot(page, 'styles')
   // Now there are unsaved edits, so an outside change must ask rather than overwrite
+  await page.locator('aside').getByLabel('Lift').fill('1'); await page.keyboard.press('Enter')
   await page.waitForTimeout(1100); writeFileSync(file, await draw(60)); await page.locator('text=Keep mine').waitFor(); await page.click('text=Keep mine')
   expect(await side(page)).toContain('3 panels, 2 folds')
   // Saving over a file from another app asks first; Cancel leaves it alone
@@ -109,17 +110,17 @@ test.concurrent('reinforce, seal, peel and tear a mailer, then resize, cut and r
   await click(page, 90, 145); await page.waitForTimeout(100); await page.getByLabel('Name').fill('Lid'); await page.keyboard.press('Enter')
   await click(page, 80, -10); await page.getByLabel('Name').fill('Front'); await page.keyboard.press('Enter')
   const item = async (name: string, x: number, y: number) => { await page.keyboard.press('Escape'); await page.keyboard.press('a'); await page.locator('.palette button', { hasText: name }).click(); await click(page, x, y); await page.waitForTimeout(80) }
-  await item('Reinforcing strip', 55, 150); await aside.getByLabel('Thickness').fill('1'); await page.keyboard.press('Enter')
+  await item('Reinforcing strip', 55, 150); await aside.getByLabel('Thickness', { exact: true }).fill('1'); await page.keyboard.press('Enter')
   await item('Seal over an edge', 55, -31)
   await item('Peeled area', 55, 60)
   await page.keyboard.press('Escape'); await page.keyboard.press('Escape')
-  expect(await side(page)).toContain('The box follows these numbers'); expect(await side(page)).toMatch(/Added|E-flute\s+60 × 12/)
+  expect(await side(page)).toContain('The box follows these numbers'); expect(await side(page)).toMatch(/E-flute\s+60 × 12/)
   await shot(page, 'dressed')
   const n = Number(await page.getByLabel('Fold position').getAttribute('max')); expect(n).toBe(8)
   await page.getByLabel('Fold position').fill('6.5'); await page.waitForTimeout(200); await shot(page, 'sealing'); expect(await page.locator('.timeline output').innerText()).toContain('Apply sticker to Front')
   await page.getByLabel('Fold position').fill('8')
   await aside.getByLabel('Width').first().fill('140'); await page.keyboard.press('Enter'); await page.waitForTimeout(150)
-  expect(await side(page)).toMatch(/Outside 151.0/); expect(await page.locator('.mark.name').count()).toBe(2)
+  expect(await side(page)).toMatch(/Outside 151.0/); expect((await page.locator('.mark.name').allTextContents()).filter((t: string) => /Lid|Front/.test(t)).length).toBeGreaterThan(1)
   await menu('compare-now')
   // A tear strip and a notch change the board itself
   await item('Tear strip', 75, -16); await item('Thumb notch', 75, 80 + 32 + 33 + 80 + 20); await page.keyboard.press('Escape')
@@ -253,7 +254,7 @@ test.concurrent('drags and typed lengths stay straight', opts, async () => {
   const { app, page, errors, menu } = await start(), path = async (n: number) => (await page.locator('.seg .ink').nth(n).getAttribute('d'))!.match(/-?[\d.]+/g)!.map(Number)
   await page.click('dialog >> text=Blank sheet'); await page.keyboard.press('r'); await click(page, 40, 40); await page.mouse.move(...(await at(page, 90, 80))); await page.keyboard.type('103,5x83,5'); await page.keyboard.press('Enter'); expect(await path(1)).toEqual([143.5, 40, 143.5, 123.5])
   await page.keyboard.press('l'); await click(page, 143.5, 40); await page.mouse.move(...(await at(page, 143.9, 15))); await page.keyboard.type('31,75'); await page.keyboard.press('Enter'); expect(await path(4)).toEqual([143.5, 40, 143.5, 8.25]); await page.keyboard.press('Escape')
-  await click(page, 20, 20); await page.mouse.move(...(await at(page, 120, 28))); await page.keyboard.type('100'); await page.keyboard.press('Enter'); expect((await path(5))[3]).toBeGreaterThan(27); await page.keyboard.press('Escape'); await menu('undo') // a slope that shows is kept
+  await click(page, 20, 20); await page.mouse.move(...(await at(page, 120, 28))); await page.keyboard.type('100'); await page.keyboard.press('Enter'); expect((await path(5))[3]).toBeGreaterThan(27); await page.keyboard.press('Escape'); await menu('undo'); await page.waitForFunction(() => document.querySelectorAll('.sheet2d .seg').length === 5) // a slope that shows is kept
   await page.keyboard.press('v'); await page.mouse.move(...(await at(page, 143.5, 20.4))); await page.mouse.down(); await page.mouse.move(...(await at(page, 153.5, 20.4)), { steps: 4 }); await page.mouse.up(); expect(await path(4)).toEqual([153.5, 40, 153.5, 8.25])
   expect(errors).toEqual([]); await app.close()
 })
@@ -293,7 +294,7 @@ test.concurrent('a lidded box from one base panel, without a sum', opts, async (
   const { app, page, errors, menu, answer } = await start()
   await page.click('text=Draw from a base panel'); await page.click('text=Add 4 walls'); await page.waitForTimeout(150); expect(await side(page)).toContain('5 panels, 4 folds'); expect(await side(page)).toMatch(/left\s+1.0 mm/i)
   await page.keyboard.press('v'); await click(page, 51, 83.5 + 31.75); await page.getByText('Fold on another panel').waitFor(); expect(await page.getByLabel('Length from fold').inputValue()).toBe('84.25'); await page.click('text=Add panel'); await page.waitForTimeout(150)
-  expect(await side(page)).toContain('6 panels, 5 folds'); expect(await side(page)).toContain('Folds cleanly'); await page.keyboard.press('Escape'); await shot(page, 'grown')
+  expect(await side(page)).toContain('6 panels, 5 folds'); expect(await side(page)).toContain('folds without colliding'); await page.keyboard.press('Escape'); await shot(page, 'grown')
   await answer(join(dir, 'grown.pdf')); await menu('save'); await toast(page, /Saved grown/); await menu('open'); await page.locator('text=Lines in this file').waitFor(); expect(await side(page)).toContain('6 panels, 5 folds')
   expect(errors).toEqual([]); await app.close()
 })
@@ -302,6 +303,89 @@ test.concurrent('a block that does not fit says how much to change', opts, async
   const { app, page, errors } = await start(), aside = page.locator('aside')
   await page.click('text=Draw from a base panel'); await page.click('text=Add 4 walls'); await page.waitForTimeout(100); await page.mouse.move(...(await at(page, 30, 20))); expect(await page.locator('.corner').innerText()).toContain('103.5 × 83.5 mm, 102.0 × 82.0 between its walls')
   await aside.getByLabel('Width').first().fill('105'); await page.keyboard.press('Enter'); expect(await side(page)).toContain('5 mm wider for 1 mm on each side')
-  await aside.getByLabel('Width').first().fill('90'); await page.keyboard.press('Enter'); await aside.getByLabel('Shift X').fill('8'); await page.keyboard.press('Enter'); await page.click('text=Move it'); expect(await aside.getByLabel('Shift X').inputValue()).toBe('0'); expect(await side(page)).toContain('Folds cleanly')
+  await aside.getByLabel('Width').first().fill('90'); await page.keyboard.press('Enter'); await aside.getByLabel('Shift X').fill('8'); await page.keyboard.press('Enter'); await page.click('text=Move it'); expect(await aside.getByLabel('Shift X').inputValue()).toBe('0'); expect(await side(page)).toContain('folds without colliding')
+  expect(errors).toEqual([]); await app.close()
+})
+
+const pickBoard = (page: Page, name: string) => page.locator('aside .pick select').filter({ hasText: 'E-flute' }).first().selectOption(name)
+const cutWindow = async (page: Page) => { await page.keyboard.press('a'); await page.locator('.palette button', { hasText: 'Window' }).click(); await click(page, 53, 160) }
+
+test.concurrent('a board changed after a window is cut is called out, and Undo brings the numbers back', opts, async () => {
+  const { app, page, errors } = await start()
+  await page.click('text=Create box'); await page.locator('.status.ok').waitFor()
+  await cutWindow(page); await toast(page, /no longer resizes/)
+  await pickBoard(page, 'B-flute'); expect(await side(page)).toContain('Drawn for 1.5 mm board. Slots and folds have not changed for 3 mm'); expect(await side(page)).not.toContain('folds without colliding'); await page.locator('.status.bad').waitFor()
+  await page.click('text=Back to 1.5 mm'); expect(await side(page)).toContain('folds without colliding')
+  await page.keyboard.press('Escape'); await cutWindow(page);
+  expect(errors).toEqual([]); await app.close()
+})
+
+test.concurrent('a saved box still follows its numbers when it is opened again', opts, async () => {
+  const { app, page, errors, menu, answer } = await start(), file = join(dir, 'again.pdf'), aside = page.locator('aside')
+  await page.locator('.cards button', { hasText: 'Base and lid' }).click(); await page.click('text=Create box'); await aside.getByLabel('Space each side').fill('1.5'); await page.keyboard.press('Enter'); await aside.getByLabel('Padding under product').fill('5'); await page.keyboard.press('Enter')
+  await answer(file); await menu('save'); await toast(page, /Saved again/); await menu('open'); await page.locator('text=Lines in this file').waitFor()
+  expect(await aside.getByLabel('Space each side').inputValue()).toBe('1.5'); expect(await aside.getByLabel('Padding under product').inputValue()).toBe('5')
+  await aside.getByLabel('Height').first().fill('60'); await page.keyboard.press('Enter'); expect(await side(page)).toContain('folds without colliding')
+  // Changed by hand: it says so instead of pretending
+  await page.keyboard.press('Escape'); await cutWindow(page); await menu('save'); await toast(page, /Saved again/); await menu('open'); await page.waitForTimeout(600); expect(await aside.getByLabel('Space each side').count()).toBe(0)
+  expect(errors).toEqual([]); await app.close()
+})
+
+test.concurrent('hiding the product does not hide that it is too big, and saving mentions it', opts, async () => {
+  const { app, page, errors, menu, answer } = await start(), aside = page.locator('aside')
+  await page.click('text=Draw from a base panel'); await page.click('text=Add 4 walls'); await aside.getByLabel('Height').first().fill('60'); await page.keyboard.press('Enter')
+  await aside.getByLabel('Width').first().fill('140'); await page.keyboard.press('Enter'); await page.locator('.stage-top button', { hasText: 'Block' }).click()
+  expect(await side(page)).toContain('The product runs into'); await answer(join(dir, 'toobig.pdf')); await menu('save'); await toast(page, /Check still shows \d problem/)
+  expect(errors).toEqual([]); await app.close()
+})
+
+test.concurrent('another box type keeps the numbers, and Undo goes back', opts, async () => {
+  const { app, page, errors, menu } = await start(), aside = page.locator('aside')
+  await page.locator('dialog.new').getByLabel('Height').fill('42'); await page.keyboard.press('Enter'); await page.click('text=Create box')
+  for (const [id, name] of [['lidbox', 'Base and lid'], ['rte', 'Tuck carton, reverse'], ['sleeve', 'Sleeve']]) { await aside.getByLabel('Box type').selectOption(id); await page.locator('aside h2', { hasText: name }).waitFor(); expect(await aside.getByLabel('Height').first().inputValue()).toBe('42') }
+  for (let i = 0; i < 3; i++) await menu('undo'); await page.locator('aside h2', { hasText: 'Mailer' }).waitFor(); expect(await page.locator('header b').innerText()).toBe('Mailer')
+  expect(errors).toEqual([]); await app.close()
+})
+
+test.concurrent('an edge takes its neighbours along, Option leaves a copy, and a double-click takes the outline', opts, async () => {
+  const { app, page, errors, menu } = await start(), count = () => page.locator('.sheet2d .seg').count()
+  const drag = async (a: readonly [number, number], b: readonly [number, number], key?: string) => { await page.mouse.move(...a); await page.mouse.down(); if (key) await page.keyboard.down(key); await page.mouse.move(b[0], b[1], { steps: 5 }); await page.mouse.up(); if (key) await page.keyboard.up(key) }
+  await page.click('text=Blank sheet'); await page.keyboard.press('r'); await click(page, 20, 20); await page.mouse.move(...(await at(page, 60, 60))); await page.keyboard.type('100x60'); await page.keyboard.press('Enter')
+  await page.locator('text=Add 4 walls').waitFor() // the first closed shape is ready for walls
+  await page.keyboard.press('Escape'); await drag(await at(page, 60, 20), await at(page, 60, 10)); expect(await side(page)).toContain('Outside 100.0 × 70.0')
+  await page.getByLabel('Length', { exact: true }).fill('120'); await page.keyboard.press('Enter'); expect(await side(page)).not.toContain('not joined')
+  await menu('undo'); await page.keyboard.press('Escape')
+  await page.mouse.dblclick(...(await at(page, 50, 10))); expect(await side(page)).toContain('4 lines selected')
+  await drag(await at(page, 60, 10), await at(page, 60, -50), 'Alt'); expect(await count()).toBe(8); await menu('undo'); expect(await count()).toBe(4)
+  expect(errors).toEqual([]); await app.close()
+})
+
+test.concurrent('lengths in other units, corners in one go, a placed window can be resized, and the cutter is told what to score', opts, async () => {
+  const { app, page, errors, menu, answer } = await start(), aside = page.locator('aside'), width = page.locator('dialog.new').getByLabel('Width')
+  await width.fill('4 in'); await page.keyboard.press('Enter'); expect(await width.inputValue()).toBe('101.6'); await width.fill('10cm'); await page.keyboard.press('Enter'); expect(await width.inputValue()).toBe('100')
+  await width.fill('wide'); await page.keyboard.press('Enter'); expect(await width.inputValue()).toBe('100')
+  await page.click('text=Create box'); await cutWindow(page); await aside.getByLabel('Width').first().fill('30'); await page.keyboard.press('Enter'); expect(await aside.getByLabel('Width').first().inputValue()).toBe('30')
+  await answer(join(dir, 'guide.svg')); await menu('export-svg'); await page.locator('text=Score or crease only').waitFor(); await page.click('text=Done')
+  await answer(join(dir, 'box.png')); await menu('export-png'); await toast(page, /Exported box.png/); expect(readFileSync(join(dir, 'box.png')).subarray(1, 4).toString()).toBe('PNG')
+  // The zoom button answers the mouse
+  const pct = () => page.locator('.corner span').first().innerText(), was = await pct(); await menu('zoom-in'); await page.waitForTimeout(150); expect(await pct()).not.toBe(was); await page.locator('.corner button').click(); await page.waitForTimeout(100); expect(await pct()).toBe(was)
+  expect(errors).toEqual([]); await app.close()
+})
+
+test.concurrent('a drawing without units asks for them, and an all-black one says which lines should fold', opts, async () => {
+  const file = join(dir, 'black.svg'); writeFileSync(file, '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 160 140"><g fill="none" stroke="#000"><path d="M30 0H130V30H160V110H130V140H30V110H0V30H30Z"/><path d="M30 30H130"/><path d="M30 110H130"/><path d="M30 30V110"/><path d="M130 30V110"/></g></svg>')
+  const { app, page, errors } = await start([file]), aside = page.locator('aside')
+  await page.locator('text=does not state its size').waitFor(); await aside.locator('button', { hasText: /^mm$/ }).click(); expect(await side(page)).toContain('160 × 140 mm flat')
+  expect(await side(page)).toContain('Every line is a cut, so the box is in 5 loose pieces'); await page.click('text=Select the inside lines'); expect(await side(page)).toContain('4 lines selected'); await page.keyboard.press('2')
+  expect(await side(page)).toContain('Folds without colliding. Fit not checked'); await page.keyboard.press('Escape'); await aside.getByLabel('Width').first().fill('140'); await page.keyboard.press('Enter'); expect(await side(page)).toContain('The product runs into')
+  expect(errors).toEqual([]); await app.close()
+})
+
+test.concurrent('a tray from four full-length folds can be saved by cutting its corners', opts, async () => {
+  const { app, page, errors } = await start(), line = async (a: [number, number], b: [number, number]) => { await click(page, ...a); await click(page, ...b); await page.keyboard.press('Escape') }
+  await page.click('text=Blank sheet'); await page.keyboard.press('r'); await click(page, 0, 0); await page.mouse.move(...(await at(page, 60, 60))); await page.keyboard.type('160x140'); await page.keyboard.press('Enter'); await page.keyboard.press('Escape')
+  await page.keyboard.press('l'); await page.keyboard.press('2'); await line([30, 0], [30, 140]); await line([130, 0], [130, 140]); await line([0, 30], [160, 30]); await line([0, 110], [160, 110])
+  expect(await side(page)).toContain('the corner needs a cut'); await page.keyboard.press('1'); for (const x of [30, 130]) for (const [a, b] of [[0, 30], [110, 140]]) { await page.keyboard.press('l'); await line([x, a], [x, b]) }
+  await page.keyboard.press('v'); await page.click('text=Cut here instead'); expect(await side(page)).not.toContain('Panels miss each other')
   expect(errors).toEqual([]); await app.close()
 })

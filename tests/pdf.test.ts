@@ -9,7 +9,9 @@ import { addMaterial } from '../src/core/materials'
 import { readPdf } from '../src/core/pdf-read'
 import { unprintable, writePdf } from '../src/core/pdf-write'
 import { buildSheet } from '../src/core/sheet'
-import { TEMPLATES } from '../src/core/templates'
+import { PAPER, tile } from '../src/core/tiles'
+import { relink } from '../src/core/carry'
+import { TEMPLATES, templateLabel, type Spec } from '../src/core/templates'
 import { newId, pt, type Doc, type Kind, type Pt, type Seg } from '../src/core/types'
 
 const read = async (data: Uint8Array) => readPdf(await pdfjs.getDocument({ data, verbosity: 0 }).promise, pdfjs.OPS)
@@ -87,7 +89,7 @@ test('SVG path data', async () => {
 })
 
 test('any name can be saved', async () => {
-  const doc = TEMPLATES[0].make({ block: [100, 80, 30], board: 1.5, clearance: 1, insert: 0 }), at = doc.marks[0].at
+  const doc = TEMPLATES[0].make({ block: [100, 80, 30], board: 1.5, clearance: 1, insert: 0 }), at = doc.marks[0].at; doc.marks = doc.marks.filter(m => m.type !== 'name')
   for (const [name, back] of [['上盖', '__'], ['Víko č', 'Víko _'], ['Bob’s “lid” – €5', 'Bob’s “lid” – €5'], ['Lid ✓', 'Lid _']]) {
     const d = { ...doc, material: name, marks: [...doc.marks, { id: newId(), type: 'name' as const, at: [at[0], at[1] + 20] as Pt, text: name }] }
     const r = interpret(await read(await writePdf(d, name))); expect(r.doc.marks.find(m => m.type === 'name')?.text).toBe(back); expect(unprintable(d)).toEqual(name === back ? [] : [name])
@@ -99,7 +101,7 @@ test('labels close to each other stay apart', async () => {
     const doc: Doc = { ...TEMPLATES[0].make({ block: [100, 80, 30], board: 1.5, clearance: 1, insert: 0 }), marks: [], segs: [...plate('cut', [50, len], 100, 2 * len), { id: newId(), kind: 'valley', p: [60, 0], q: [60, len], ...more }, { id: newId(), kind: 'valley', p: [60, len], q: [60, 2 * len], ...more }] }
     expect(interpret(await read(await writePdf(doc, 'x'))).doc.segs.filter(s => s.kind === 'valley').map(({ angle, step, method }) => ({ angle, step, ...(method && { method }) }))).toEqual([more, more])
   }
-  const doc = TEMPLATES[5].make({ block: [100, 80, 30], board: 1.5, clearance: 1, insert: 0 }); doc.marks.push({ id: newId(), type: 'name', at: [...doc.marks.find(m => m.type === 'base')!.at], text: 'Top' })
+  const doc = TEMPLATES[5].make({ block: [100, 80, 30], board: 1.5, clearance: 1, insert: 0 }); doc.marks = [...doc.marks.filter(m => m.type !== 'name'), { id: newId(), type: 'name', at: [...doc.marks.find(m => m.type === 'base')!.at], text: 'Top' }]
   const back = interpret(await read(await writePdf(doc, 'x'))).doc.marks; expect(back.filter(m => m.type === 'base').length).toBe(1); expect(back.find(m => m.type === 'name')?.text).toBe('Top')
 })
 
@@ -123,7 +125,7 @@ test('material names may hold a size or a side', async () => {
 
 test('labels near the edge of the sheet, or of their piece, come back whole', async () => {
   const spec = { block: [100, 80, 30] as [number, number, number], board: 1.5, clearance: 1, insert: 0 }, tape = (doc: Doc, at: Pt, turned = false) => { const r = shape(doc, buildSheet(doc), { id: 'dstape', w: 60, h: 8, turned, side: 'outside' }, at); return { ...doc, segs: [...doc.segs, ...r.segs], marks: [...doc.marks, ...r.marks] } }
-  const tell = (d: Doc) => { const s = buildSheet(d), l = planOf(d, s).layers; return [l.stray, l.patches.map(p => [p.material.name, p.t, p.side]), s.faces.map(f => f.name).filter(Boolean)] }, get = (id: string) => TEMPLATES.find(t => t.id === id)!.make(spec)
+  const tell = (d: Doc) => { const s = buildSheet(d), l = planOf(d, s).layers; return [l.stray, l.patches.map(p => [p.material.name, p.t, p.side]), s.faces.map(f => f.name).filter(Boolean).sort()] }, get = (id: string) => TEMPLATES.find(t => t.id === id)!.make(spec)
   const lid = get('mailer'); lid.marks.push({ id: newId(), type: 'name', at: [54.8, -16], text: 'Lid' })
   for (const d of [tape(get('tray'), [-15.9, 43.3]), tape(get('tray'), [119.4, 43.3]), tape(get('tray'), [-15.9, 43.3], true), tape(get('tray'), [50, 100]), tape(lid, [65.4, -19.2])]) expect(tell(interpret(await read(await writePdf(d, 'x'))).doc)).toEqual(tell(d))
 })
@@ -143,4 +145,27 @@ test('spaced-out labels from other programs are read whole', async () => {
 test('a label that steps off a short fold is not taken by the fold beside it', async () => {
   const doc: Doc = { ...TEMPLATES[0].make({ block: [100, 80, 30], board: 1.5, clearance: 1, insert: 0 }), marks: [], segs: [...plate('cut', [50, 3], 100, 6), ...[60, 64].flatMap(x => [0, 3].map(y => ({ id: newId(), kind: 'valley' as const, p: [x, y] as Pt, q: [x, y + 3] as Pt, step: x === 60 ? 1 : 2 })))] }
   expect(interpret(await read(await writePdf(doc, 'x'))).doc.segs.filter(s => s.kind === 'valley').sort((a, b) => a.p[0] - b.p[0]).map(s => s.step)).toEqual([1, 1, 2, 2])
+})
+
+test.each(TEMPLATES)('$name is tied to its numbers again after reopening', async ({ id, make }) => {
+  for (const spec of [{ block: [100, 80, 30], board: 1.5, clearance: 1, insert: 0, material: 'E-flute' }, { block: [151.3, 95.7, 42], board: 1.7, clearance: 1.25, insert: 12, pad: 5, material: 'E-flute' }, { block: [60, 40, 12], board: 0.4, clearance: 0.5, insert: 0, material: 'Folding carton' }] as Spec[]) {
+    const doc = make(spec), at = doc.segs.findIndex(s => s.kind === 'valley'); doc.segs[at] = { ...doc.segs[at], angle: 80 }
+    const back = interpret(await read(await writePdf(doc, id, [], true, { template: templateLabel(id, spec) })))
+    expect(back.template).toMatchObject({ clearance: spec.clearance, insert: spec.insert, pad: spec.pad ?? 0 })
+    const tied = relink(back.doc, make(spec)); expect(tied).not.toBeNull(); expect(tied!.segs[at].angle).toBe(80); expect(tied!.marks.length).toBe(doc.marks.length)
+    back.doc.segs.find(s => s.kind === 'cut')!.q[0] += 1; expect(relink(back.doc, make(spec))).toBeNull()
+  }
+})
+
+test('the board a box was drawn for, and its load, are written where people can read them', async () => {
+  const doc = { ...TEMPLATES[0].make({ block: [100, 80, 30], board: 1.5, clearance: 1, insert: 0, material: 'E-flute' }), board: 3, material: 'B-flute', load: { g: 600, stack: 10 } }
+  const back = interpret(await read(await writePdf(doc, 'x'))); expect(back.doc).toMatchObject({ board: 3, material: 'B-flute', drawn: 1.5, load: { g: 600, stack: 10 } }); expect(back.warnings).toEqual([])
+})
+
+test.each(['a4', 'letter'] as const)('a paper template on %s keeps full size and loses nothing', async paper => {
+  const doc = TEMPLATES[0].make({ block: [150, 95, 42], board: 1.5, clearance: 1, insert: 0 }), page1 = await writePdf(doc, 'x', [], false), one = (await PDFDocument.load(page1)).getPage(0).getSize(), pdf = await PDFDocument.load(await tile(page1, paper)), n = pdf.getPageCount(), { width, height } = pdf.getPage(0).getSize(), k = 72 / 25.4
+  const long = Math.max(PAPER[paper].w, PAPER[paper].h), short = Math.min(PAPER[paper].w, PAPER[paper].h); expect(Math.max(width, height) / k).toBeCloseTo(long, 3); expect(Math.min(width, height) / k).toBeCloseTo(short, 3)
+  expect(n * (width / k - 24) * (height / k - 24)).toBeGreaterThan((one.width * one.height) / k / k); expect(n).toBeLessThan(10)
+  // Read back, a line inside one page is as long as it was drawn
+  const raw = await read(await pdf.save()), slot = raw.strokes.flatMap(s => s.pieces).map(q => Math.hypot(q[0][0] - q.at(-1)![0], q[0][1] - q.at(-1)![1])), real = doc.segs.map(s => Math.hypot(s.p[0] - s.q[0], s.p[1] - s.q[1])); expect(slot.length).toBeGreaterThan(20); expect(slot.every(v => real.some(r => Math.abs(r - v) < 0.02))).toBe(true)
 })

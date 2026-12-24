@@ -29,6 +29,10 @@ export interface Doc {
   /** Board thickness, mm; a `board` mark overrides it for one part */
   board: number
   material: string
+  /** Board the lines were drawn for; slots and fold gaps suit this thickness, whatever `board` says now */
+  drawn?: number; drawnIn?: string
+  /** Product weight in grams, and how many boxes stand on each other */
+  load?: { g: number; stack: number }
   grain?: number
   /** Product inside the box: a plain rectangular block, width x depth x height, mm */
   block: V3
@@ -45,9 +49,9 @@ export const pt = (mm: number) => mm * MM
 /** The published line styles. Dash lengths in mm. */
 export const STYLE: Record<Kind, { color: string; dash: number[]; label: string; hint: string }> = {
   cut: { color: '#000000', dash: [], label: 'Cut', hint: 'solid black' },
-  valley: { color: '#0000ff', dash: [3, 1.5], label: 'Valley fold', hint: 'dashed blue, folds up' },
-  mountain: { color: '#ff0000', dash: [4, 1.2, 0.6, 1.2], label: 'Mountain fold', hint: 'dash-dot red, folds down' },
-  perf: { color: '#00a651', dash: [0.5, 1], label: 'Perforation', hint: 'dotted green, stays flat' },
+  valley: { color: '#0000ff', dash: [3, 1.5], label: 'Fold up (valley)', hint: 'dashed blue' },
+  mountain: { color: '#ff0000', dash: [4, 1.2, 0.6, 1.2], label: 'Fold down (mountain)', hint: 'dash-dot red' },
+  perf: { color: '#00a651', dash: [0.5, 1], label: 'Tear line (perforation)', hint: 'dotted green, stays flat' },
   add: { color: '#ff8000', dash: [6, 1.5], label: 'Added piece', hint: 'long-dash orange, a piece stuck on' },
   peel: { color: '#e000a0', dash: [1.5, 1.5], label: 'Peeled area', hint: 'short-dash magenta, a layer peeled off' },
 }

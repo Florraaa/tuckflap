@@ -242,6 +242,19 @@ export function trimCuts(segs: Seg[], s: Sheet): Seg[] {
   })
 }
 
+/** Where a straight cut lies on a straight fold, let the cut win: the fold gives up that stretch. */
+export function cutsOverFolds(segs: Seg[]): Seg[] {
+  const cuts = segs.filter(s => s.kind === 'cut' && !s.c)
+  return segs.flatMap(f => {
+    if (!isFold(f.kind) || f.c) return [f]
+    const l = dist(f.p, f.q), on = cuts.filter(c => project(c.p, f.p, f.q)[1] < SNAP && project(c.q, f.p, f.q)[1] < SNAP || (project(f.p, c.p, c.q)[1] < SNAP && project(f.q, c.p, c.q)[1] < SNAP)).map(c => [c.p, c.q].map(p => ((p[0] - f.p[0]) * (f.q[0] - f.p[0]) + (p[1] - f.p[1]) * (f.q[1] - f.p[1])) / l).sort((a, b) => a - b)).filter(([a, b]) => Math.min(b, l) - Math.max(a, 0) > SNAP).sort((a, b) => a[0] - b[0])
+    if (!on.length) return [f]
+    const left: [number, number][] = []; let at = 0
+    for (const [a, b] of [...on, [l, l]]) { if (a - at > SNAP) left.push([at, a]); at = Math.max(at, b) }
+    return left.map(([a, b], i) => ({ ...f, id: i ? newId() : f.id, p: lerp(f.p, f.q, a / l), q: lerp(f.p, f.q, b / l) }))
+  })
+}
+
 /** Split straight lines wherever another line touches or crosses them. */
 export function splitAtCrossings(segs: Seg[], which: Set<number>, id: () => number): Seg[] {
   return segs.flatMap(s => {

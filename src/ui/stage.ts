@@ -8,7 +8,7 @@ import type { Piece } from '../core/layers'
 import type { Material } from '../core/materials'
 import { pickedPatch, type Board, type State } from './store'
 
-const BOARD: Record<Board, { face: number; edge: number; line: number }> = {
+const BOARD: Record<Exclude<Board, 'own'>, { face: number; edge: number; line: number }> = {
   kraft: { face: 0xc29a6b, edge: 0xa57d50, line: 0x5f4527 }, white: { face: 0xf4f3ef, edge: 0xcfc8ba, line: 0x8b877e },
   grey: { face: 0xa9a9a4, edge: 0x8c8c87, line: 0x4c4c49 }, black: { face: 0x34353a, edge: 0x4d4e55, line: 0x85878f },
 }
@@ -44,6 +44,7 @@ class Stage {
   private block = new THREE.Mesh()
   private hot!: THREE.MeshStandardMaterial
   private warm!: THREE.MeshStandardMaterial
+  private wrong!: THREE.MeshStandardMaterial
   private blockMat = new THREE.MeshStandardMaterial({ color: 0x4d6472, roughness: 0.6 })
   onPick: (on: { face?: number; patch: number } | undefined, hover: boolean) => void = () => {}
 
@@ -57,6 +58,7 @@ class Stage {
     this.sun.castShadow = true; this.sun.shadow.mapSize.set(2048, 2048); this.sun.shadow.bias = -0.0005; this.sun.shadow.normalBias = 1.2; this.sun.shadow.radius = 5
     this.floor = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), new THREE.ShadowMaterial({ opacity: 0.16 })); this.floor.receiveShadow = true; this.scene.add(this.floor)
     this.hot = new THREE.MeshStandardMaterial({ ...FLAT, color: HOT })
+    this.wrong = new THREE.MeshStandardMaterial({ ...FLAT, color: 0xd8695c })
     this.warm = new THREE.MeshStandardMaterial({ ...FLAT, color: 0xe8b98f })
     this.block.material = this.blockMat; this.block.castShadow = this.block.receiveShadow = true; this.block.name = 'Block'; this.scene.add(this.block)
     const ro = new ResizeObserver(() => { const { clientWidth: w, clientHeight: h } = host; if (!w || !h) return; this.gl.setPixelRatio(devicePixelRatio); this.gl.setSize(w, h); this.cam.aspect = w / h; this.cam.updateProjectionMatrix(); this.draw() })
@@ -78,9 +80,11 @@ class Stage {
     this.s = s
     if (!old || old.sheet !== s.sheet || old.plan !== s.plan || old.colour !== s.colour || old.xray !== s.xray) this.build()
     const patch = pickedPatch(s), picked = patch ? s.plan.layers.patches.indexOf(patch) : -1
+    const bad = new Set(s.flagged ? s.report.clashes.flatMap(c => (c.depth > c.t * 1.1 ? [c.a, c.b] : [])).concat(s.sized ? s.report.blockHits : []).map(i => (i.patch >= 0 ? `p${i.patch}` : `f${i.face}`)) : [])
     for (const { piece, group, look } of this.pieces) {
+      const wrong = bad.has(piece.patch >= 0 ? `p${piece.patch}` : `f${piece.face}`)
       const hot = piece.patch >= 0 ? piece.patch === picked : piece.face === s.face, warm = piece.patch < 0 && piece.face === s.hover
-      for (const m of group.children) if (m.userData.skin) (m as THREE.Mesh).material = hot ? this.hot : warm ? this.warm : m.userData.raw ? look.rim : look.skin
+      for (const m of group.children) if (m.userData.skin) (m as THREE.Mesh).material = hot ? this.hot : warm ? this.warm : wrong ? this.wrong : m.userData.raw ? look.rim : look.skin
     }
     const follow = old && old.t !== s.t && old.sheet === s.sheet && this.fitted === s.fit, dir = this.cam.position.clone().sub(this.orbit.target), was = follow && this.aim(this.bounds(old.t), dir)
     this.place(s.t)
@@ -100,7 +104,7 @@ class Stage {
   private look(m: Material, own: boolean): Look {
     const { colour, xray } = this.s, key = `${m.name}|${m.color}|${m.flute}|${m.opacity}|${own}|${colour}|${xray}`, had = this.looks.get(key)
     if (had) return had
-    const c = own ? { face: new THREE.Color(m.color), edge: new THREE.Color(m.color).multiplyScalar(0.8), line: new THREE.Color(m.color).multiplyScalar(0.45) } : { face: new THREE.Color(BOARD[colour].face), edge: new THREE.Color(BOARD[colour].edge), line: new THREE.Color(BOARD[colour].line) }
+    const c = own || colour === 'own' ? { face: new THREE.Color(m.color), edge: new THREE.Color(m.color).multiplyScalar(0.8), line: new THREE.Color(m.color).multiplyScalar(0.45) } : { face: new THREE.Color(BOARD[colour].face), edge: new THREE.Color(BOARD[colour].edge), line: new THREE.Color(BOARD[colour].line) }
     const opacity = Math.min(m.opacity ?? 1, xray ? 0.35 : 1), glass = { transparent: opacity < 1, opacity, depthWrite: opacity === 1 }
     if (m.flute) c.edge = c.face.clone()
     const look: Look = { skin: new THREE.MeshStandardMaterial({ ...FLAT, ...glass, color: c.face }), rim: new THREE.MeshStandardMaterial({ ...FLAT, ...glass, color: c.edge, map: m.flute ? flutes : null }), line: new THREE.LineBasicMaterial({ color: c.line, transparent: opacity < 1, opacity: Math.max(opacity, 0.5) }) }
@@ -199,12 +203,13 @@ class Stage {
   snapshots(): { image: Uint8Array; caption: string }[] {
     const s = this.s, { sheet, plan, t } = s
     if (!sheet.parts.length) return []
-    this.update({ ...s, face: -1, hover: -1, sel: new Set(), xray: false }) // no highlights on paper
+    this.update({ ...s, face: -1, hover: -1, sel: new Set(), xray: false, flagged: false }) // no highlights on paper
     const keep = { pos: this.cam.position.clone(), target: this.orbit.target.clone(), ratio: this.gl.getPixelRatio(), size: this.gl.getSize(new THREE.Vector2()), aspect: this.cam.aspect }
     this.gl.setPixelRatio(1); this.gl.setSize(1280, 840, false); this.cam.aspect = 1280 / 840; this.cam.updateProjectionMatrix()
     const dir = new THREE.Vector3(0.5, -0.8, 0.65).normalize()
     const out = ['Flat sheet', ...plan.stages.map((s, i) => `${i + 1}. ${s.text}`)].map((caption, stage) => {
       const { c, d } = this.aim(this.bounds(stage), dir)
+      this.block.visible = s.showBlock && stage >= plan.packed // the product goes in at the end
       this.cam.position.copy(c).add(dir.clone().multiplyScalar(d * 1.08)); this.cam.lookAt(c); this.cam.updateMatrixWorld()
       this.gl.render(this.scene, this.cam)
       const bin = atob(this.gl.domElement.toDataURL('image/png').split(',')[1])
@@ -213,6 +218,13 @@ class Stage {
     this.gl.setPixelRatio(keep.ratio); this.gl.setSize(keep.size.x, keep.size.y); this.cam.aspect = keep.aspect; this.cam.updateProjectionMatrix()
     this.cam.position.copy(keep.pos); this.orbit.target.copy(keep.target); this.orbit.update(); this.update(s)
     return out
+  }
+
+  /** The view as it stands, without highlights. */
+  picture(): Uint8Array {
+    const s = this.s; this.update({ ...s, face: -1, hover: -1, sel: new Set(), flagged: false }); this.gl.setClearColor(0xffffff, 1); this.gl.render(this.scene, this.cam)
+    const bin = atob(this.gl.domElement.toDataURL('image/png').split(',')[1]); this.gl.setClearColor(0, 0); this.update(s)
+    return Uint8Array.from(bin, ch => ch.charCodeAt(0))
   }
 
   /** The pack as it stands on screen. GLB is metres, y up; OBJ and STL are millimetres, z up. */

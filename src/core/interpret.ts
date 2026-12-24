@@ -6,10 +6,17 @@ import { dist, emptyDoc, isFold, lerp, newId, type Doc, type Kind, type Mark, ty
 export interface Raw {
   strokes: { color: string; dash: number[]; layer: string; pieces: Pt[][] }[] // a piece has 2 points (line) or 4 (curve)
   texts: { text: string; at: Pt }[]
+  /** Set when the file does not state its unit: the millimetres one unit was taken for */
+  guess?: number
+}
+/** The same drawing with its unit taken for another length. */
+export function rescale(raw: Raw, per: number): Raw {
+  const k = per / (raw.guess ?? per), f = (p: Pt): Pt => [p[0] * k, p[1] * k]
+  return { strokes: raw.strokes.map(s => ({ ...s, dash: s.dash.map(d => d * k), pieces: s.pieces.map(p => p.map(f)) })), texts: raw.texts.map(t => ({ ...t, at: f(t.at) })), guess: per }
 }
 export type Role = Kind | 'ignore'
-export interface StyleRow { key: string; color: string; dash: number[]; layer: string; count: number; role: Role; unsure: boolean }
-export interface Reading { doc: Doc; styles: StyleRow[]; warnings: string[]; hasBoard: boolean; hasBlock: boolean }
+export interface StyleRow { key: string; color: string; dash: number[]; layer: string; count: number; role: Role; unsure: boolean; /** Answered by what was chosen for another file */ again?: boolean }
+export interface Reading { doc: Doc; styles: StyleRow[]; warnings: string[]; hasBoard: boolean; hasBlock: boolean; template?: { name: string; clearance: number; insert: number; pad: number } }
 
 const byDash = (dash: number[]): Kind => {
   const d = dash.filter((v, i) => v > 0 || i % 2 === 0)
@@ -63,7 +70,7 @@ const nearestBoard = (t: number) => MATERIALS.filter(m => m.use === 'board').red
 export function interpret(raw: Raw, roles: Record<string, Role> = {}): Reading {
   const doc = emptyDoc(), warnings: string[] = [], styles = new Map<string, StyleRow>()
   const boards: ({ at: Pt } & ReturnType<typeof details>)[] = []
-  let curved = 0, hasBoard = false, hasBlock = false
+  let curved = 0, hasBoard = false, hasBlock = false, drawn: number | undefined, template: Reading['template']
   for (const s of raw.strokes) {
     const key = [s.color, s.dash.map(d => d.toFixed(1)).join(' '), s.layer].join('|')
     let row = styles.get(key)
@@ -104,6 +111,9 @@ export function interpret(raw: Raw, roles: Record<string, Role> = {}): Reading {
     } else if ((m = t.match(/^TEAR(?:\s*#\s*(\d+))?$/))) doc.marks.push({ id: newId(), type: 'tear', at, ...(m[1] && { step: +m[1] }) })
     else if ((m = t.match(/^NAME\s+(.+)$/))) doc.marks.push({ id: newId(), type: 'name', at, text: m[1] })
     else if ((m = t.match(/^(ADD|PEEL)((?:\s.*)?)$/))) doc.marks.push({ id: newId(), type: m[1].toLowerCase() as 'add' | 'peel', at, ...details(m[2]) })
+    else if ((m = t.match(/^TEMPLATE\s+(.+?),\s*clearance\s+(\d+(?:\.\d+)?)\s*mm(?:,\s*insert\s+(\d+(?:\.\d+)?)\s*mm)?(?:,\s*padding\s+(\d+(?:\.\d+)?)\s*mm)?$/))) template = { name: m[1], clearance: +m[2], insert: +(m[3] ?? 0), pad: +(m[4] ?? 0) }
+    else if ((m = t.match(/^DRAWN FOR\s+(\d+(?:\.\d+)?)\s*mm$/))) drawn = +m[1]
+    else if ((m = t.match(/^WEIGHT\s+(\d+(?:\.\d+)?)\s*g(?:,\s*STACK\s+(\d+))?$/))) doc.load = { g: +m[1], stack: +(m[2] ?? 1) }
     else if (/^BOARD\s+\d/i.test(t)) boards.push({ at, ...details(t.slice(5), false) })
     else if ((m = t.match(new RegExp(`^BLOCK\\s+${NUM}\\s*[x×]\\s*${NUM}\\s*[x×]\\s*${NUM}\\s*(?:mm)?(?:\\s*@\\s*${TRIPLE})?$`, 'i')))) {
       const size = triple(m)!
@@ -120,7 +130,8 @@ export function interpret(raw: Raw, roles: Record<string, Role> = {}): Reading {
     const only = doc.marks.filter(m => m.type === 'board')
     if (!hasBoard && sheet.parts.length === 1 && only[0]?.t) { doc.board = only[0].t; doc.material = only[0].material ?? nearestBoard(doc.board); if (only[0].grain !== undefined) doc.grain = only[0].grain; doc.marks = doc.marks.filter(m => m.type !== 'board'); hasBoard = true }
   }
-  return { doc, styles: [...styles.values()].sort((a, b) => b.count - a.count), warnings, hasBoard, hasBlock }
+  if (hasBoard) { doc.drawn = drawn ?? doc.board; doc.drawnIn = drawn === undefined ? doc.material : nearestBoard(drawn) }
+  return { doc, styles: [...styles.values()].sort((a, b) => b.count - a.count), warnings, hasBoard, hasBlock, ...(template && { template }) }
 }
 
 const num = (v: number) => String(+v.toFixed(3))
@@ -140,4 +151,6 @@ export function markLabel(m: Mark): string {
   }
 }
 export const boardLabel = (d: Doc) => board(d.board, d.material, d.grain)
+/** What the lines were drawn for, when the board is another one now; and the load, when given */
+export const extraLabels = (d: Doc) => [d.drawn !== undefined && Math.abs(d.drawn - d.board) > 0.01 && `DRAWN FOR ${num(d.drawn)} mm`, d.load && `WEIGHT ${num(d.load.g)} g, STACK ${d.load.stack}`].filter((s): s is string => !!s)
 export const blockLabel = (d: Doc) => `BLOCK ${d.block.map(num).join(' x ')} mm${d.blockPos.some(Boolean) ? ` @${d.blockPos.map(num)}` : ''}`

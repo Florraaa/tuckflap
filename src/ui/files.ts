@@ -1,10 +1,13 @@
 import * as pdfjs from 'pdfjs-dist'
 import workerUrl from 'pdfjs-dist/build/pdf.worker.min.mjs?url'
 import { readDxf, writeDxf, writeSvg } from '../core/cutfile'
-import { classify, interpret, type Raw, type Role } from '../core/interpret'
+import { classify, interpret, rescale, type Raw, type Role } from '../core/interpret'
 import { readPdf } from '../core/pdf-read'
 import { unprintable, writePdf } from '../core/pdf-write'
-import { compare, drawing, dropDraft, get, load, lostDraft, recover, set, toast } from './store'
+import { tile } from '../core/tiles'
+import { TEMPLATES, templateLabel } from '../core/templates'
+import { issues } from './checks'
+import { compare, drawing, dropDraft, get, link, load, lostDraft, recover, set, toast } from './store'
 import { readSvg } from './svg-read'
 import { stage } from './stage'
 
@@ -38,18 +41,28 @@ async function parse(file: string): Promise<{ raw: Raw; ours: boolean; rules: bo
 }
 
 /** Give meaning to a file's lines. Values the file does not state keep what is on screen. */
-function understand(raw: Raw, roles: Record<string, Role>) {
+function understand(raw: Raw, roles: Record<string, Role>, fresh = false) {
   const r = interpret(raw, roles), now = get().doc
   if (!r.hasBoard) Object.assign(r.doc, { board: now.board, material: now.material, grain: now.grain })
   if (!r.hasBlock) { r.doc.block = now.block; r.doc.blockPos = now.blockPos }
-  const notes = r.hasBlock ? r.warnings : [...r.warnings, 'No block size in this file. Set one under Board and block, then turn on Block to check the fit.']
-  return { doc: r.doc, hasBlock: r.hasBlock, patch: { raw, roles, styles: r.styles, notes } }
+  const notes = [...r.warnings], tpl = r.template && TEMPLATES.find(t => t.name === r.template!.name)
+  if (!r.hasBoard) notes.push(`This file does not say which board it is for. Using ${now.material}, ${+now.board.toFixed(2)} mm. Change it under Board if that is wrong.`)
+  if (!r.hasBlock) notes.push('This file does not say how big the product is. Type its size under Product and the fit is checked.')
+  // The template line in the file lets the box follow its numbers again
+  const tied = tpl && r.hasBlock && r.hasBoard ? link(r.doc, tpl.id, { block: r.doc.block, board: r.doc.board, material: r.doc.material, clearance: r.template!.clearance, insert: r.template!.insert, ...(r.template!.pad && { pad: r.template!.pad }) }) : null
+  if (tpl && !tied) notes.push(`This ${tpl.name.toLowerCase()} was changed by hand, so its size is fixed.`)
+  return { doc: tied?.doc ?? r.doc, hasBlock: r.hasBlock, patch: { raw, roles, styles: r.styles.map(s => ({ ...s, again: fresh && s.key in roles && classify(s.color, s.dash, s.layer).unsure })), notes, sized: r.hasBlock, origin: tied?.origin ?? null } }
 }
 const remembered = (): Record<string, Role> => { try { return JSON.parse(localStorage.getItem('roles') ?? '{}') } catch { return {} } }
 /** Answers given earlier about line styles. A file that follows the rules takes them only for styles the rules leave open. */
 const answers = (rules: boolean, more: Record<string, Role> = {}) => Object.fromEntries(Object.entries({ ...remembered(), ...more }).filter(([key]) => { const [color, dash, ...layer] = key.split('|'); return !rules || classify(color, dash ? dash.split(' ').map(Number) : [], layer.join('|')).unsure }))
 
-export async function safeToReplace() { return !get().dirty || (await desk().ask('Discard unsaved changes?', `“${get().name}” has changes that are not saved.`, ['Discard', 'Cancel'])) === 0 }
+export async function safeToReplace() {
+  const { dirty, past, origin, file, name } = get()
+  if (!dirty || (origin && !past.length && !file)) return true // a new template box nobody has touched takes one click to make again
+  const pick = await desk().ask('Save this box first?', `“${name}” has changes that are not saved.`, ['Save', 'Don’t Save', 'Cancel'])
+  return pick === 0 ? await save() : pick === 1
+}
 
 let opening = 0
 export async function openFile(file: string) {
@@ -65,7 +78,7 @@ export async function openFile(file: string) {
     const { raw, ours, rules } = await parse(file)
     if (mine !== opening) return // a later file was opened meanwhile
     if (!raw.strokes.length) return toast(`No stroked lines were found on page 1 of ${file.split('/').pop()}. Filled shapes and images are not read as a dieline.`, true)
-    const { doc, patch, hasBlock } = understand(raw, answers(rules))
+    const { doc, patch, hasBlock } = understand(raw, answers(rules), true)
     load(doc, { ...patch, showBlock: hasBlock, file, name: base(file), foreign: !ours })
     await desk().watch(file)
   } catch (e) { toast(`Could not open ${file.split('/').pop()}: ${message(e)}`, true) }
@@ -84,7 +97,7 @@ export async function reload(tries = 4): Promise<void> {
     if (get().session !== session) return
     if (get().doc !== seen) return set({ stale: true, foreign: true }) // edited while the file was being read
     const { doc, patch } = understand(raw, answers(rules, get().roles))
-    load(doc, { ...patch, file, name: base(file), foreign: !ours, fit, dialog: get().dialog, ...foldedAs() })
+    load(doc, { ...patch, file, name: base(file), foreign: !ours, fit, dialog: get().dialog, ghost: get().ghost, ...foldedAs() })
     toast('Reloaded from disk.')
   } catch (e) {
     // The other app may still be writing
@@ -98,12 +111,31 @@ export function setRole(key: string, role: Role) {
   const s = get()
   if (!s.raw) return
   const roles = { ...s.roles, [key]: role }
-  localStorage.setItem('roles', JSON.stringify({ ...remembered(), [key]: role }))
+  // Only a style the rules leave open is worth remembering: solid black is a cut everywhere but in this file
+  const row = s.styles.find(r => r.key === key)
+  if (row && classify(row.color, row.dash, row.layer).unsure) localStorage.setItem('roles', JSON.stringify({ ...remembered(), [key]: role }))
   const was = understand(s.raw, s.roles).doc, { doc, patch } = understand(s.raw, roles)
   // Numbers changed since opening stay; the rest is read afresh, as a label may now describe one part only
   for (const k of ['board', 'material', 'grain', 'block', 'blockPos'] as const) if (JSON.stringify(s.doc[k]) !== JSON.stringify(was[k])) Object.assign(doc, { [k]: s.doc[k] })
-  load(doc, { ...patch, file: s.file, name: s.name, foreign: s.foreign, fit: s.fit, dirty: true, ...foldedAs() })
+  load(doc, { ...patch, file: s.file, name: s.name, foreign: s.foreign, fit: s.fit, ghost: s.ghost, dirty: s.dirty, ...foldedAs() }) // an answer is not an edit: it is asked for again, or remembered
 }
+/** Say how long one unit of the file is, when the file does not. */
+export function setUnit(per: number) {
+  const s = get(); if (!s.raw) return
+  const { doc, patch } = understand(rescale(s.raw, per), s.roles)
+  load({ ...doc, ...(!patch.origin && { board: s.doc.board, material: s.doc.material, grain: s.doc.grain, block: s.doc.block, blockPos: s.doc.blockPos }) }, { ...patch, file: s.file, name: s.name, foreign: s.foreign, ghost: s.ghost, dirty: s.dirty, sized: s.sized, showBlock: s.showBlock, ...foldedAs() })
+}
+/** Forget an answer given for another file, and ask again. */
+export function forgetRole(key: string) {
+  const { [key]: _, ...rest } = remembered(); localStorage.setItem('roles', JSON.stringify(rest))
+  const s = get(); if (!s.raw) return
+  const { [key]: __, ...roles } = s.roles, { doc, patch } = understand(s.raw, roles)
+  load(doc, { ...patch, file: s.file, name: s.name, foreign: s.foreign, fit: s.fit, ghost: s.ghost, dirty: s.dirty, ...foldedAs() })
+}
+/** What still needs a look, said at the last moment before a file leaves the app. */
+const open = () => { const n = issues(get()).filter(i => i.bad).length; return n ? `. Check still shows ${n} problem${n > 1 ? 's' : ''}` : '' }
+/** What the file cannot say in its lines. */
+const extras = () => { const { origin, sized } = get(); return { ...(origin && { template: templateLabel(origin.id, origin.spec) }), noBlock: !sized } }
 
 export async function save(as = false): Promise<boolean> {
   const s = get()
@@ -117,7 +149,7 @@ export async function save(as = false): Promise<boolean> {
   file ??= await desk().chooseSave(s.file && !as ? `${s.name} dieline.pdf` : `${s.name}.pdf`, 'pdf')
   if (!file) return false
   try {
-    const { doc, session } = get(), data = await writePdf(doc, base(file), stage.snapshots())
+    const { doc, session } = get(), data = await writePdf(doc, base(file), stage.snapshots(), true, extras())
     ownWrite = Date.now()
     await desk().write(file, data)
     ownWrite = Date.now()
@@ -127,17 +159,21 @@ export async function save(as = false): Promise<boolean> {
     if (!get().dirty) dropDraft()
     await desk().watch(file)
     const odd = unprintable(doc)
-    toast(`Saved ${file.split('/').pop()}${odd.length ? `. A PDF cannot hold every letter of “${odd.join('”, “')}”, so those show as _ when it is opened again` : ''}`, !!odd.length)
+    toast(`Saved ${file.split('/').pop()}${odd.length ? `. A PDF cannot hold every letter of “${odd.join('”, “')}”, so those show as _ when it is opened again` : ''}${open()}`, !!odd.length || !!open())
     return true
   } catch (e) { toast(`Could not save: ${message(e)}`, true); return false }
 }
 
-export async function exportAs(kind: 'glb' | 'obj' | 'stl' | 'dxf' | 'svg') {
-  const { sheet, doc, plan } = get()
+export async function exportAs(kind: 'glb' | 'obj' | 'stl' | 'dxf' | 'svg' | 'png' | 'a4' | 'letter') {
+  const { sheet, doc, plan } = get(), paper = kind === 'a4' || kind === 'letter'
   if (!sheet.parts.length) return toast('There is no closed panel to export yet.', true)
-  const file = await desk().chooseSave(`${get().name}${kind === 'dxf' || kind === 'svg' ? ' cutting' : ''}.${kind}`, kind)
+  if (kind === 'dxf' || kind === 'svg') {
+    const uncut = issues(get()).find(i => /outer edges are marked/.test(i.text))
+    if (uncut) { const pick = await desk().ask('The outline is not marked as a cut', `${uncut.text}.`, ['Make It Cut', 'Export Anyway', 'Cancel']); if (pick === 2) return; if (pick === 0) { uncut.fixes![0][1](); return exportAs(kind) } }
+  }
+  const file = await desk().chooseSave(`${get().name}${kind === 'dxf' || kind === 'svg' ? ' cutting' : paper ? ' paper template' : ''}.${paper ? 'pdf' : kind}`, paper ? 'pdf' : kind)
   if (!file) return
-  try { await desk().write(file, kind === 'dxf' ? new TextEncoder().encode(writeDxf(doc, plan.layers)) : kind === 'svg' ? new TextEncoder().encode(writeSvg(doc, plan.layers)) : await stage.export(kind)); toast(`Exported ${file.split('/').pop()}`) } catch (e) { toast(`Could not export: ${message(e)}`, true) }
+  try { await desk().write(file, kind === 'dxf' ? new TextEncoder().encode(writeDxf(doc, plan.layers)) : kind === 'svg' ? new TextEncoder().encode(writeSvg(doc, plan.layers)) : kind === 'png' ? stage.picture() : kind === 'a4' || kind === 'letter' ? await tile(await writePdf(doc, get().name, [], false, extras()), kind) : await stage.export(kind)); if (kind === 'dxf' || kind === 'svg') set({ dialog: 'guide' }); toast(`Exported ${file.split('/').pop()}${open()}`, !!open()) } catch (e) { toast(`Could not export: ${message(e)}`, true) }
 }
 
 Object.assign(drawing, {
@@ -149,12 +185,12 @@ Object.assign(drawing, {
     try {
       const { file, doc, name, foreign } = get()
       // With more than one page Illustrator stops to ask which one, and drops the rest on saving. Hand it page 1 only.
-      if (!foreign) { ownWrite = Date.now(); await desk().write(file!, await writePdf(doc, name, [], false)); ownWrite = Date.now(); await desk().watch(file!) }
+      if (!foreign) { ownWrite = Date.now(); await desk().write(file!, await writePdf(doc, name, [], false, extras())); ownWrite = Date.now(); await desk().watch(file!) }
       await desk().illustrator(file!); toast('Save in Illustrator and the box updates here. Save here to add the assembly pages again.')
     } catch (e) { toast(message(e), true) }
   },
   reveal: () => (get().file ? desk().reveal(get().file!) : toast('Save the box first.')),
-  ...Object.fromEntries((['glb', 'obj', 'stl', 'dxf', 'svg'] as const).map(k => [`export-${k}`, () => exportAs(k)])),
+  ...Object.fromEntries((['glb', 'obj', 'stl', 'dxf', 'svg', 'png', 'a4', 'letter'] as const).map(k => [`export-${k}`, () => exportAs(k)])),
   'compare-file': async () => {
     const f = await desk().choose()
     if (!f) return

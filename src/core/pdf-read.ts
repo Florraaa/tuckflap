@@ -60,7 +60,7 @@ export async function readPdf(pdf: PDFDocumentProxy, OPS: Record<string, number>
     const [a, b, , , x, y] = mul(turn, it.transform), width = it.width * (page.userUnit ?? 1), size = Math.hypot(a, b) || it.height, dx = a / size, dy = b / size, last = runs[runs.length - 1]
     if (last && Math.abs(last.dx - dx) + Math.abs(last.dy - dy) < 0.01) {
       const along = (x - last.x) * dx + (y - last.y) * dy - last.w, off = Math.abs((y - last.y) * dx - (x - last.x) * dy)
-      const fresh = (/^(\d+(\.\d+)?\s*°|(BASE|GLUE|TEAR|NAME|ADD|PEEL|BOARD|BLOCK)\b)/.test(it.str) && !/\b(GRAIN|NAME)$/.test(last.text.trim())) || (/^#/.test(it.str) && last.text.includes('#')) // a label of its own, however close
+      const fresh = (/^(\d+(\.\d+)?\s*°|(BASE|GLUE|TEAR|NAME|ADD|PEEL|BOARD|BLOCK|TEMPLATE|DRAWN|WEIGHT)\b)/.test(it.str) && !/\b(GRAIN|NAME)$/.test(last.text.trim())) || (/^#/.test(it.str) && last.text.includes('#')) // a label of its own, however close
       if (off < size * 0.2 && along > -size * 0.3 && along < size && !(fresh && along > size * 0.12)) { last.text += (along > size * 0.12 ? ' ' : '') + it.str; last.w += along + width; continue }
     }
     runs.push({ text: it.str, x, y, dx, dy, w: width, size })

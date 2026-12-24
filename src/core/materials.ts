@@ -13,16 +13,18 @@ export interface Material {
   /** Goes in the box but is not made from sheet, so it is never cut or weighed */
   packed?: boolean
   own?: boolean
+  /** What it is good for, for people who do not know the trade names */
+  hint?: string
 }
 
 export const MATERIALS: Material[] = [
-  { name: 'Folding carton', t: 0.4, color: '#f1efe8', density: 750, use: 'board' },
-  { name: 'F-flute', t: 0.8, color: '#c79f70', density: 380, flute: 2.4, use: 'board' },
-  { name: 'E-flute', t: 1.5, color: '#c29a6b', density: 290, flute: 3.3, use: 'board' },
-  { name: 'Greyboard', t: 2, color: '#a9a9a4', density: 630, use: 'board' },
-  { name: 'B-flute', t: 3, color: '#bd9465', density: 150, flute: 6.3, use: 'board' },
-  { name: 'C-flute', t: 4, color: '#b98f60', density: 130, flute: 7.7, use: 'board' },
-  { name: 'BC-flute', t: 7, color: '#b58b5c', density: 125, flute: 7, use: 'board' },
+  { name: 'Folding carton', t: 0.4, color: '#f1efe8', density: 750, use: 'board', hint: 'light shelf boxes' },
+  { name: 'F-flute', t: 0.8, color: '#c79f70', density: 380, flute: 2.4, use: 'board', hint: 'fine corrugated, small boxes' },
+  { name: 'E-flute', t: 1.5, color: '#c29a6b', density: 290, flute: 3.3, use: 'board', hint: 'small mailers' },
+  { name: 'Greyboard', t: 2, color: '#a9a9a4', density: 630, use: 'board', hint: 'rigid gift boxes' },
+  { name: 'B-flute', t: 3, color: '#bd9465', density: 150, flute: 6.3, use: 'board', hint: 'parcels' },
+  { name: 'C-flute', t: 4, color: '#b98f60', density: 130, flute: 7.7, use: 'board', hint: 'larger shipping boxes' },
+  { name: 'BC-flute', t: 7, color: '#b58b5c', density: 125, flute: 7, use: 'board', hint: 'heavy goods' },
   { name: 'Paper', t: 0.1, color: '#fbfaf6', density: 850, use: 'add' },
   { name: 'Sticker', t: 0.15, color: '#ffffff', density: 900, use: 'add' },
   { name: 'Kraft tape', t: 0.12, color: '#a87a48', density: 900, use: 'add' },

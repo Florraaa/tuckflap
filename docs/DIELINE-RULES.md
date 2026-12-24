@@ -26,11 +26,11 @@ Close matches work. Blue converted to CMYK is still read as blue. In an all-blac
 
 A layer name takes priority over colour and dash when it is exactly `Cut`, `Valley`, `Mountain`, `Fold`, `Crease`, `Perf`, `Add` or `Peel`. Layers named `Notes`, `Dimensions`, `Guides`, `Legend`, `Text` or `Artwork` are skipped, and so are hidden layers.
 
-When a style is unclear, such as a solid red or magenta line, the app lists it under **Lines in this file** and asks you what it means. It remembers the answer.
+When a style is unclear, such as a solid red or magenta line, the app lists it under **Lines in this file** and asks you what it means. It remembers the answer for unclear styles, marks it as **Same answer as last time** in the next file, and lets you forget it.
 
 ## Labels
 
-Plain text, not outlined. Labels must match exactly, with `ADD`, `PEEL`, `TEAR` and `NAME` in capitals; any other text is ignored, so your own notes are safe.
+Plain text, not outlined. Labels must match exactly, with `ADD`, `PEEL`, `TEAR`, `NAME`, `TEMPLATE`, `DRAWN FOR` and `WEIGHT` in capitals; any other text is ignored, so your own notes are safe.
 
 | Text | Where | Meaning |
 |---|---|---|
@@ -47,6 +47,9 @@ Plain text, not outlined. Labels must match exactly, with `ADD`, `PEEL`, `TEAR` 
 | `BOARD 1.5 mm E-flute` | Outside the drawing | Board for the whole sheet. `GRAIN 90°` at the end sets the flute or grain direction, 0° being left to right. |
 | `BOARD 3 mm B-flute` | In a panel | Board for that part only |
 | `BLOCK 100 x 80 x 30 mm` | Anywhere | The product, as width x depth x height |
+| `TEMPLATE Mailer, clearance 1 mm` | Anywhere | The app's template this box still follows, with `insert` and `padding` when used. Its size can then be changed by numbers again. Ignored once a line of the board has been changed. |
+| `DRAWN FOR 1.5 mm` | Anywhere | The board the slots and folds were drawn for, when `BOARD` now says another thickness |
+| `WEIGHT 600 g, STACK 10` | Anywhere | Weight of the product, and how many boxes stand on each other |
 
 A fold label belongs to the nearest fold within 6 mm of its centre.
 
@@ -94,7 +97,7 @@ Real board gives and springs back, so test a first sample before ordering toolin
 
 ## DXF
 
-Units are read from the file, or taken as millimetres. The app writes these layers and reads them back:
+Units are read from the file. A DXF or SVG that states none is opened at a guess, and the app asks for the unit under **Lines in this file**. The app writes these layers and reads them back:
 
 | Layer | Cut it? |
 |---|---|

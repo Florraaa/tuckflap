@@ -109,7 +109,7 @@ export function readDxf(source: string): Raw {
     else if (section === 'BLOCKS') { if (e.type === 'BLOCK') blocks.set(str(e, 2) ?? '', (block = [e])); else if (e.type === 'ENDBLK') block = null; else block?.push(e) }
     else if (section === 'ENTITIES') body.push(e)
   }
-  const raw: Raw = { strokes: [], texts: [] }
+  const raw: Raw = { strokes: [], texts: [], ...(!([1, 2, 4, 5, 6].includes(units)) && { guess: k }) }
   const walk = (list: Ent[], place: (p: Pt) => Pt, depth: number, inherit?: { layer: string; color: number }) => {
     for (let i = 0; i < list.length; i++) {
       const e = list[i], own = str(e, 8) ?? '0', layer = own === '0' && inherit ? inherit.layer : own, info = layers.get(layer), at = (x: number, y: number, n = 0): Pt => [all(e, x)[n] ?? 0, all(e, y)[n] ?? 0]
