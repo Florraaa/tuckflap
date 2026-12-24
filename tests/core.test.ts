@@ -198,3 +198,11 @@ test.each(['window', 'hole', 'slot', 'hang', 'handle'])('a %s in the middle of a
     }
   }
 })
+
+test('pieces stuck on top of each other keep their own labels', () => {
+  const put = (doc: Doc, id: string, at: Pt, turned = false) => { const i = ITEMS.find(i => i.id === id)!, r = shape(doc, buildSheet(doc), { id, w: i.w, h: i.h, turned, side: 'inside' }, at); doc.segs.push(...r.segs); doc.marks.push(...r.marks) }
+  const tell = (doc: Doc) => { const l = run(doc).plan.layers; return [l.stray, l.patches.map(p => `${p.material.name} ${Math.round(bounds(p.outer).w)}`)] }
+  const on = (...ids: string[]) => { const doc = { ...emptyDoc(), segs: box(0, 0, 200, 100) }; for (const id of ids) put(doc, id, [100, 50]); return tell(doc) }
+  expect(on('foam', 'magnet')).toEqual([[], ['Foam 40', 'Magnet 10']]); expect(on('magnet', 'foam')).toEqual([[], ['Magnet 10', 'Foam 40']]); expect(on('film', 'foam', 'magnet')).toEqual([[], ['Clear film 60', 'Foam 40', 'Magnet 10']])
+  const cross = { ...emptyDoc(), segs: box(0, 0, 200, 100) }; put(cross, 'ribbon', [100, 50]); put(cross, 'dstape', [100, 50], true); expect(tell(cross)).toEqual([[], ['Ribbon 80', 'Double-sided tape 8']])
+})

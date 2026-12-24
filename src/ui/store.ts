@@ -237,7 +237,9 @@ export const selectPatch = (p: Patch) => set({ sel: new Set([...p.segs, ...(p.ma
 export function editPatch(p: Patch, change: Partial<Mark>) {
   if (p.mark) return commit({ ...state.doc, marks: state.doc.marks.map(m => (m.id === p.mark!.id ? { ...m, ...change } : m)) })
   const mark: Mark = { id: newId(), type: p.kind, at: p.at, ...change }
-  commit({ ...state.doc, marks: [...state.doc.marks, mark] }, { sel: new Set([...state.sel, mark.id]) })
+  // Labels go in drawing order, like the pieces they describe
+  const { patches } = state.plan.layers, next = patches.slice(patches.indexOf(p) + 1).find(q => q.kind === p.kind && q.mark)?.mark, i = next ? state.doc.marks.indexOf(next) : state.doc.marks.length
+  commit({ ...state.doc, marks: state.doc.marks.toSpliced(i, 0, mark) }, { sel: new Set([...state.sel, mark.id]) })
 }
 export function resizePatch(p: Patch, w: number, h: number) {
   const b = bounds(p.outer), f = (q: Pt): Pt => [b.cx + ((q[0] - b.cx) * w) / b.w, b.cy + ((q[1] - b.cy) * h) / b.h]

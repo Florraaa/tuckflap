@@ -64,17 +64,20 @@ function findPatches(doc: Doc, sheet: Sheet, stray: string[]): Patch[] {
     const loosely = lines.length - loops.reduce((n, l) => n + l.segs.length, 0)
     if (loosely) stray.push(`${loosely} ${kind === 'add' ? 'add-on' : 'peel'} line${loosely > 1 ? 's do' : ' does'} not form a closed outline`)
     loops.sort((a, b) => a.area - b.area)
-    for (const m of doc.marks) if (m.type === kind) {
-      const l = loops.find(l => !l.mark && inLoop(m.at, l.loop))
+    // Drawing order decides what is stuck on first, and whose label is whose when one piece sits on another's label
+    const order = new Map(lines.map((s, i) => [s, i])), drawn = (l: (typeof loops)[number]) => order.get(l.segs[0])!, rank = new Map(doc.marks.map((m, i) => [m, i]))
+    const labels = doc.marks.filter(m => m.type === kind).map(m => ({ m, around: loops.filter(l => inLoop(m.at, l.loop)) }))
+    for (const { m, around } of labels.sort((a, b) => a.around.length - b.around.length)) { // those with least choice first
+      const l = around.find(l => !l.mark)
       if (l) l.mark = m; else stray.push(`An ${kind === 'add' ? 'ADD' : 'PEEL'} label has no outline around it`)
     }
+    const byAge = loops.filter(l => l.mark).sort((a, b) => drawn(a) - drawn(b))
+    byAge.forEach((a, i) => { for (const b of byAge.slice(i + 1)) if (rank.get(a.mark!)! > rank.get(b.mark!)! && [a, b].every(l => inLoop(a.mark!.at, l.loop) && inLoop(b.mark!.at, l.loop))) [a.mark, b.mark] = [b.mark, a.mark] })
     for (const l of loops) if (!l.mark) { // an unlabelled outline inside another piece is a hole in it
       const host = loops.find(o => o !== l && o.area > l.area && inLoop(l.loop[0], o.loop) && inLoop(inner(fill([l.loop])), o.loop))
       if (host) { host.holes.push(l.loop); host.segs.push(...l.segs); l.hole = true }
     }
-    // Drawing order decides what is stuck on first
-    const order = new Map(lines.map((s, i) => [s, i]))
-    for (const l of loops.filter(l => !l.hole).sort((a, b) => order.get(a.segs[0])! - order.get(b.segs[0])!)) {
+    for (const l of loops.filter(l => !l.hole).sort((a, b) => drawn(a) - drawn(b))) {
       const at = inner(fill([l.loop, ...l.holes])), part = sheet.parts[faceAt(sheet, l.mark?.at ?? at)?.part ?? faceAt(sheet, at)?.part ?? 0], m = l.mark
       const mat = m?.material ? material(m.material) : part?.material ?? material(doc.material), board = part?.t ?? doc.board
       out.push({ kind, outer: l.loop, holes: l.holes, segs: l.segs.map(s => s.id), mark: m, t: m?.t ?? (kind === 'peel' ? board / 2 : m?.material ? mat.t : board), side: m?.side === 'outside' ? -1 : 1, material: mat, step: m?.step, faces: [], part: -1, at, area: l.area - l.holes.reduce((n, h) => n + area(h), 0) })
