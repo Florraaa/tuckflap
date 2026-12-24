@@ -17,18 +17,22 @@ export function carry(doc: Doc, made: Doc, next: Doc): Doc | null {
   const old = buildSheet(doc), now = buildSheet(next), byId = new Map(doc.segs.map(s => [s.id, s])), own = new Set(made.segs.map(s => s.id)), board = made.segs.map(s => byId.get(s.id) ?? s)
   if (board.length !== next.segs.length || old.faces.length !== now.faces.length) return null
   const box = (s: Sheet, f: number) => bounds(s.faces[f].loop.map(i => s.pts[i]))
-  const mover = (face: number, area?: ReturnType<typeof bounds>) => {
+  /** `label` moves in proportion with its piece, so it can never end up outside it */
+  const mover = (face: number, area?: ReturnType<typeof bounds>, label = false) => {
     const a = box(old, face), b = box(now, face)
     const axis = (a0: number, a1: number, b0: number, b1: number, p0: number, p1: number) => {
       const low = p0 < a0 - 0.01, high = p1 > a1 + 0.01
       if (low !== high) return (v: number) => v + (low ? b0 - a0 : b1 - a1) // hangs over an edge: stay with that edge
-      if (p1 - p0 > (a1 - a0) * 0.6) { const mid = (p0 + p1) / 2; return (v: number) => (v < mid ? b0 + (v - a0) : b1 - (a1 - v)) }
+      const lo = b0 + (p0 - a0), hi = b1 - (a1 - p1), span = p1 - p0 > (a1 - a0) * 0.6
+      if (span && hi - lo < 1) return (v: number) => b0 + ((v - a0) / (a1 - a0)) * (b1 - b0) // no room left for its margins
+      if (span && label) return (v: number) => lo + ((v - p0) / (p1 - p0)) * (hi - lo)
+      if (span) { const mid = (p0 + p1) / 2; return (v: number) => (v < mid ? b0 + (v - a0) : b1 - (a1 - v)) }
       const c = (p0 + p1) / 2, to = b0 + ((c - a0) / (a1 - a0)) * (b1 - b0); return (v: number) => v - c + to
     }
     return (p: Pt): Pt => { const r = area ?? { x0: p[0], x1: p[0], y0: p[1], y1: p[1] }; return [axis(a.x0, a.x1, b.x0, b.x1, r.x0, r.x1)(p[0]), axis(a.y0, a.y1, b.y0, b.y1, r.y0, r.y1)(p[1])] }
   }
   const { patches, hinges } = buildLayers(doc, old), moved = new Map<number, (p: Pt) => Pt>(), madeMarks = new Set(made.marks.map(m => m.id))
-  for (const p of patches) { if (!p.faces.length) continue; const f = mover(p.faces[0], bounds(p.outer)); for (const i of p.segs) moved.set(i, f); if (p.mark) moved.set(p.mark.id, f); for (const h of hinges) if (patches[h.patch] === p) moved.set(h.seg.id, f) }
+  for (const p of patches) { if (!p.faces.length) continue; const f = mover(p.faces[0], bounds(p.outer)); for (const i of p.segs) moved.set(i, f); if (p.mark) moved.set(p.mark.id, mover(p.faces[0], bounds(p.outer), true)); for (const h of hinges) if (patches[h.patch] === p) moved.set(h.seg.id, f) }
   const marks = doc.marks.filter(m => !madeMarks.has(m.id)).map(m => { const f = faceAt(old, m.at)?.id, go = moved.get(m.id) ?? (f === undefined ? undefined : mover(f)); return go ? { ...m, at: go(m.at) } : m })
   return {
     ...next, grain: doc.grain,

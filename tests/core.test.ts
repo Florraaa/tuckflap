@@ -255,3 +255,13 @@ test('an insert always has a rim and never stands taller than the box', () => {
 test('every template gives the block the same room on opposite sides', () => {
   for (const t of TEMPLATES) for (const board of [0.4, 1.5, 7]) { const c = run(t.make({ ...SPEC, board })).report.clearance; for (const [a, b] of [['left', 'right'], ['front', 'back']] as const) if (c[a] !== null && c[b] !== null) expect([t.id, board, +(c[a]! - c[b]!).toFixed(2) + 0]).toEqual([t.id, board, 0]) }
 })
+
+test('covers and strips keep their material when a template shrinks', () => {
+  for (const id of ['tray', 'mailer', 'lidbox', 'sleeve']) {
+    const made = template(id), sheet = buildSheet(made)
+    for (const f of sheet.faces) {
+      const c = coverPanel(sheet, f.id, 'add', 0, { material: 'Paper', side: 'outside' }); if (f.part < 0 || !c) continue
+      for (const height of [8, 14, 20, 60]) { const doc = carry({ ...made, segs: [...made.segs, ...c.segs], marks: [...made.marks, ...c.marks] }, made, template(id, { block: [100, 80, height] })); if (doc) expect([id, f.id, height, run(doc).plan.layers.patches.map(p => p.material.name)]).toEqual([id, f.id, height, ['Paper']]) }
+    }
+  }
+})
