@@ -88,7 +88,10 @@ export function Sheet2D() {
       if (start && cursor && /^[\d.,x]$/.test(k)) { setTyped(typed + k); return e.preventDefault() }
       if (start && k === 'Backspace') return setTyped(typed.slice(0, -1))
       if (start && k === 'Enter' && cursor && typed) {
-        const [a, b] = typed.split(/[x,]/).map(Number), dx = cursor.p[0] - start[0], dy = cursor.p[1] - start[1], l = Math.hypot(dx, dy) || 1
+        // A comma is a decimal point, except between the two sides of a rectangle
+        const [a, b] = (s.tool === 'rect' ? typed.split(typed.includes('x') ? 'x' : ',') : [typed]).map(v => parseFloat(v.replace(',', '.'))), near = ortho(start, cursor.p)
+        // Aim is only good to a millimetre: a line meant to run straight or at 45° does, unless it points at something
+        const aim = s.tool === 'line' && !cursor.on && dist(near, cursor.p) < dist(start, cursor.p) * 0.1 ? near : cursor.p, dx = aim[0] - start[0], dy = aim[1] - start[1], l = Math.hypot(dx, dy) || 1
         if (!(a > 0)) return
         return place(s.tool === 'rect' ? [start[0] + a * (dx < 0 ? -1 : 1), start[1] + (b || a) * (dy < 0 ? -1 : 1)] : [round3(start[0] + (dx / l) * a), round3(start[1] + (dy / l) * a)])
       }
@@ -154,6 +157,7 @@ export function Sheet2D() {
     if (d.mode === 'draw') return setCursor(pointer(e, undefined, d.from))
     const own = d.mode === 'end' ? new Set([d.id!]) : d.mode === 'move' ? get().sel : new Set<number>()
     let to = snap(w, d.doc.segs, reach, own)
+    if (!to.on && d.mode !== 'end') to = { p: [d.from[0] + Math.round(w[0] - d.from[0]), d.from[1] + Math.round(w[1] - d.from[1])], on: null } // whole millimetres from where it was, so a sideways drag stays sideways
     if (e.shiftKey) { const dx = Math.abs(w[0] - d.from[0]), dy = Math.abs(w[1] - d.from[1]); to = { p: dx > dy ? [to.p[0], d.from[1]] : [d.from[0], to.p[1]], on: null } }
     setCursor(to)
     const dx = to.p[0] - d.from[0], dy = to.p[1] - d.from[1]

@@ -246,3 +246,11 @@ test.concurrent('a number being typed is kept by Save and by a drag, and dropped
   await page.keyboard.press('Escape'); await board.fill('2.7'); await answer(join(dir, 'typing.pdf')); await menu('save'); await toast(page, /Saved typing/); await menu('open'); await page.locator('text=Lines in this file').waitFor(); expect(await board.inputValue()).toBe('2.7')
   expect(errors).toEqual([]); await app.close()
 })
+
+test.concurrent('drags and typed lengths stay straight', opts, async () => {
+  const { app, page, errors } = await start(), path = async (n: number) => (await page.locator('.seg .ink').nth(n).getAttribute('d'))!.match(/-?[\d.]+/g)!.map(Number)
+  await page.click('dialog >> text=Blank sheet'); await page.keyboard.press('r'); await click(page, 40, 40); await page.mouse.move(...(await at(page, 90, 80))); await page.keyboard.type('103,5x83,5'); await page.keyboard.press('Enter'); expect(await path(1)).toEqual([143.5, 40, 143.5, 123.5])
+  await page.keyboard.press('l'); await click(page, 143.5, 40); await page.mouse.move(...(await at(page, 143.9, 15))); await page.keyboard.type('31,75'); await page.keyboard.press('Enter'); expect(await path(4)).toEqual([143.5, 40, 143.5, 8.25]); await page.keyboard.press('Escape')
+  await page.keyboard.press('v'); await page.mouse.move(...(await at(page, 143.5, 20.4))); await page.mouse.down(); await page.mouse.move(...(await at(page, 153.5, 20.4)), { steps: 4 }); await page.mouse.up(); expect(await path(4)).toEqual([153.5, 40, 153.5, 8.25])
+  expect(errors).toEqual([]); await app.close()
+})
