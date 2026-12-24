@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { ITEMS } from '../core/extras'
-import { SIDES, plain, type Item } from '../core/fold'
+import { SIDES, foldRoom, plain, type Item } from '../core/fold'
+import { freeEdges, suggest } from '../core/grow'
 import type { Patch } from '../core/layers'
 import { MATERIALS, material } from '../core/materials'
 import { perSheet, production } from '../core/production'
@@ -11,7 +12,7 @@ import { onChanged, openFile, reload, safeToReplace, setRole } from './files'
 import { chains, faceAt, trimCuts } from '../core/sheet'
 import { Sheet2D } from './Sheet2D'
 import { stage } from './stage'
-import { DEFAULT_SPEC, commit, corner, cover, dropDraft, editPatch, fillet, fromTemplate, get, load, lostDraft, moveBy, offsetCopy, panelMark, patchFolds, patchSegs, pickedPatch, placePart, preview, recover, remove, resizePatch, run, saveMaterial, scaleAll, selectPatch, set, setKind, subscribe, toast, use, type Board, type Tool } from './store'
+import { DEFAULT_SPEC, commit, corner, cover, dropDraft, editPatch, fillet, fromTemplate, get, growPanels, load, lostDraft, moveBy, offsetCopy, panelMark, patchFolds, patchSegs, pickedPatch, placePart, preview, recover, remove, resizePatch, run, saveMaterial, scaleAll, selectPatch, set, setKind, startWithBase, subscribe, toast, use, type Board, type Tool } from './store'
 
 const KINDS: Kind[] = ['cut', 'valley', 'mountain', 'perf', 'add', 'peel']
 const fix = (v: number) => String(+v.toFixed(2))
@@ -54,6 +55,16 @@ function SpecFields({ spec, onChange, insert }: { spec: Spec; onChange: (s: Spec
   </>
 }
 
+/** Shown when free edges are picked: the fold allowance is worked out, not left to the user. */
+function GrowPanel() {
+  const doc = use(s => s.doc), sheet = use(s => s.sheet), sel = use(s => s.sel), edges = useMemo(() => freeEdges(doc, sheet, sel), [doc, sheet, sel]), [typed, setTyped] = useState<number>()
+  useEffect(() => setTyped(undefined), [sel])
+  if (!edges.length) return null
+  const e = edges[0], length = typed ?? suggest(doc, sheet, e), many = edges.length > 1, takes = foldRoom(e.t)
+  return <><h3>{e.onBase ? 'Fold up a wall' : 'Fold on another panel'}</h3><div className="row2"><Num label="Length from fold" value={length} min={1} onChange={setTyped} /><button onClick={() => growPanels(length)}>{e.onBase ? (many ? `Add ${edges.length} walls` : 'Add wall') : many ? `Add ${edges.length} panels` : 'Add panel'}</button></div>
+    <p className="hint">{fix(length - takes)} mm of it is inside the box; the fold takes {fix(takes)} mm on this board.</p></>
+}
+
 function SelectionPanel() {
   const sel = use(s => s.sel), doc = use(s => s.doc), nodes = use(s => s.nodes), sheet = use(s => s.sheet), kind = use(s => s.kind)
   const [gap, setGap] = useState(5), [r, setR] = useState(3), [by, setBy] = useState<[number, number]>([0, 0]), [real, setReal] = useState<number>()
@@ -78,6 +89,7 @@ function SelectionPanel() {
       </>}
       {one && <div className="row2"><Num label="Length" value={dist(one.p, one.q)} min={0.1} step={1} onChange={l => { const k = l / dist(one.p, one.q); patchSegs(sel, s => ({ ...s, q: [s.p[0] + (s.q[0] - s.p[0]) * k, s.p[1] + (s.q[1] - s.p[1]) * k] })) }} /><Num label="True length" value={real} placeholder="rescale" min={0.1} onChange={v => { setReal(v); scaleAll(v / dist(one.p, one.q)) }} /></div>}
       {one && <p className="hint">Length changes this line. True length rescales the whole drawing, for files that were not drawn 1:1.</p>}
+      <GrowPanel />
       {segs.some(s => !s.c) && <div className="row2"><Num label="Parallel copy at" value={gap} onChange={setGap} /><button onClick={() => offsetCopy(gap)}>Offset copy</button></div>}
       {corner() && <div className="row2"><Num label="Corner radius" value={r} min={0.1} onChange={setR} /><button onClick={() => fillet(r)}>Round corner</button></div>}
       {segs.length > 0 && <div className="actions"><button onClick={() => run('split')}>Split at crossings</button><button onClick={() => run('mirror-x')}>Mirror</button><button onClick={() => run('rotate')}>Rotate 90°</button></div>}
@@ -281,6 +293,7 @@ function NewDialog() {
         <div className="grow" />
         {draft && <button className="wide" onClick={recover}>Recover “{draft.name}”</button>}
         <button className="wide" onClick={() => { set({ dialog: null }); run('open') }}>Open a PDF, AI, SVG or DXF…</button>
+        <button className="wide" onClick={() => go(() => { startWithBase(spec); void window.desk?.watch(null) })}>Draw from a base panel</button>
         <button className="wide" onClick={() => go(() => { load({ ...emptyDoc(), block: spec.block, board: spec.board, material: spec.material ?? 'E-flute' }, { name: 'Untitled box', tool: 'line' }); void window.desk?.watch(null) })}>Blank sheet</button></div>
       <div className="right"><div className="cards">{TEMPLATES.map(t => <button key={t.id} className={id === t.id ? 'on' : ''} aria-pressed={id === t.id} onClick={() => setId(t.id)} onDoubleClick={make}><Thumb id={t.id} spec={spec} /><b>{t.name}</b><span>{t.note}</span></button>)}</div>
         <footer>{!first && <button onClick={() => set({ dialog: null })}>Cancel</button>}<button className="primary" onClick={make}>Create box</button></footer></div>

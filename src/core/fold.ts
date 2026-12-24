@@ -91,6 +91,9 @@ function pivot(j: Joint, deg: number) {
   return j.mid + j.sign * (j.t / 2 + 0.005) * Math.max(0, (deg - 90) / 90)
 }
 
+/** How far the inside face of a panel stands in from its fold line at 90°: the inside size a fold uses up. Same rule as the turning axis. */
+export const foldRoom = (t: number, method?: Method) => t / 2 - pivot({ mid: 0, t, sign: 1, method } as Joint, 90)
+
 export interface Pose {
   /** One matrix per frame; sheet coordinates in, world out */
   frames: (Matrix4 | null)[]

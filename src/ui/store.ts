@@ -4,6 +4,7 @@ import { ITEMS, clearOfHoles, coverPanel, punch, shape, type Placing } from '../
 import { inspect, plan as planOf, type Plan, type Report } from '../core/fold'
 import { outlines, type Patch } from '../core/layers'
 import { MATERIALS, addMaterial, type Material } from '../core/materials'
+import { addPanels, basePanel } from '../core/grow'
 import { flip } from '../core/mirror'
 import { production } from '../core/production'
 import type { Raw, Role, StyleRow } from '../core/interpret'
@@ -255,6 +256,19 @@ export function resizePatch(p: Patch, w: number, h: number) {
 export function offsetCopy(d: number) {
   const made = state.doc.segs.filter(s => state.sel.has(s.id) && !s.c).map(s => { const l = dist(s.p, s.q), n: Pt = [(-(s.q[1] - s.p[1]) / l) * d, ((s.q[0] - s.p[0]) / l) * d]; return { ...mapSeg(s, p => [p[0] + n[0], p[1] + n[1]]), id: newId() } })
   if (made.length) commit({ ...state.doc, segs: [...state.doc.segs, ...made] }, { sel: new Set(made.map(s => s.id)) })
+}
+
+/** Fold a new panel up from each selected edge. */
+export function growPanels(length: number) {
+  const r = addPanels(state.doc, state.sheet, state.sel, length)
+  if (!r.ends.length) return toast('There is no room for a panel on this edge.', true)
+  commit(r.doc, { sel: new Set(r.ends.length === 1 ? r.ends : []), fit: state.fit + 1 }) // a single wall is ready for its lid
+  if (r.skipped) toast(`${r.skipped} edge${r.skipped > 1 ? 's' : ''} left as ${r.skipped > 1 ? 'they were' : 'it was'}: too short, or there is board in the way.`)
+}
+/** A new sheet holding just the panel the block stands on, its edges selected and ready for walls. */
+export function startWithBase(spec: Spec) {
+  const doc = { ...emptyDoc(), block: spec.block, board: spec.board, material: spec.material ?? 'E-flute' }, b = basePanel(doc, spec.clearance)
+  load({ ...doc, ...b }, { name: 'Untitled box', dirty: true, sel: new Set(b.segs.map(s => s.id)) })
 }
 
 /** Change where a part sits in the finished pack. */

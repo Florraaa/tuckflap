@@ -283,3 +283,12 @@ test.concurrent('PDF pictures show the box, not the selection or X-ray', opts, a
   await click(page, 30, 50); await page.getByText('Reinforce panel').waitFor(); await page.getByText('X-ray').click(); expect(await save('picked.pdf')).toEqual(plain)
   expect(await page.getByText('X-ray').getAttribute('aria-pressed')).toBe('true'); expect(errors).toEqual([]); await app.close()
 })
+
+test.concurrent('a lidded box from one base panel, without a sum', opts, async () => {
+  const { app, page, errors, menu, answer } = await start()
+  await page.click('text=Draw from a base panel'); await page.click('text=Add 4 walls'); await page.waitForTimeout(150); expect(await side(page)).toContain('5 panels, 4 folds'); expect(await side(page)).toMatch(/left\s+1.0 mm/i)
+  await page.keyboard.press('v'); await click(page, 51, 83.5 + 31.75); await page.getByText('Fold on another panel').waitFor(); expect(await page.getByLabel('Length from fold').inputValue()).toBe('84.25'); await page.click('text=Add panel'); await page.waitForTimeout(150)
+  expect(await side(page)).toContain('6 panels, 5 folds'); expect(await side(page)).toContain('Folds cleanly'); await page.keyboard.press('Escape'); await shot(page, 'grown')
+  await answer(join(dir, 'grown.pdf')); await menu('save'); await toast(page, /Saved grown/); await menu('open'); await page.locator('text=Lines in this file').waitFor(); expect(await side(page)).toContain('6 panels, 5 folds')
+  expect(errors).toEqual([]); await app.close()
+})

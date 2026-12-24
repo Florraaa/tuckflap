@@ -4,6 +4,7 @@ import { inspect, lift, plan as planOf, pose } from '../src/core/fold'
 import { buildSheet, closeGaps, splitAtCrossings, wholeFolds } from '../src/core/sheet'
 import { carry, follows } from '../src/core/carry'
 import { ITEMS, clearOfHoles, coverPanel, punch, shape } from '../src/core/extras'
+import { addPanels, basePanel, freeEdges, suggest } from '../src/core/grow'
 import { flip } from '../src/core/mirror'
 import { TEMPLATES, type Spec } from '../src/core/templates'
 import { bounds, dist, emptyDoc, newId, type Doc, type Kind, type Mark, type Pt } from '../src/core/types'
@@ -281,4 +282,25 @@ test.each(['mirror-x', 'mirror-y', 'rotate'] as const)('%s keeps every template 
     const [l, r, f, k, bot, top] = c(a), want = way === 'mirror-x' ? [r, l, f, k, bot, top] : way === 'mirror-y' ? [l, r, k, f, bot, top] : [k, f, l, r, bot, top], [w, d, h] = size(a)
     expect([t.id, c(b), size(b), b.report.clashes.length, b.report.blockHits.length, next.grain]).toEqual([t.id, want, way === 'rotate' ? [d, w, h] : [w, d, h], 0, 0, way === 'rotate' ? 90 : 0])
   }
+})
+
+test('walls and a lid grown from a base panel fit the block exactly', () => {
+  for (const board of [0.4, 1.5, 3, 7]) {
+    let doc: Doc = { ...emptyDoc(), board, block: [100, 80, 30] }; const base = basePanel(doc); doc = { ...doc, ...base }
+    const grow = (ids: number[]) => { const sheet = buildSheet(doc), set = new Set(ids), r = addPanels(doc, sheet, set, suggest(doc, sheet, freeEdges(doc, sheet, set)[0])); doc = r.doc; expect(r.skipped).toBe(0); return r.ends }
+    const round = (r: ReturnType<typeof run>['report']) => [Object.values(r.clearance).map(v => (v === null ? null : +v.toFixed(2) + 0)), r.clashes.length, r.blockHits.length]
+    const ends = grow(base.segs.map(s => s.id)), tray = run(doc); expect(tray.sheet.loose).toEqual([]); expect(tray.sheet.faces.length).toBe(5); expect(round(tray.report)).toEqual([[1, 1, 1, 1, 0, null], 0, 0])
+    const back = doc.segs.filter(s => ends.includes(s.id)).sort((a, b) => b.p[1] - a.p[1])[0]; grow([back.id])
+    const closed = run(doc); expect(closed.sheet.loose).toEqual([]); expect(closed.sheet.idle).toEqual([]); expect(round(closed.report)).toEqual([[1, 1, 1, 1, 0, 1], 0, 0]); expect(closed.report.size[1]).toBeCloseTo(82 + 2 * board)
+  }
+})
+
+test('panels are not grown over board that is already there', () => {
+  const doc = { ...emptyDoc(), segs: [...box(0, 0, 60, 60), ...box(80, 0, 140, 60)] }, r = addPanels(doc, buildSheet(doc), new Set([doc.segs[1].id, doc.segs[0].id]), 30)
+  expect([r.ends.length, r.skipped]).toEqual([1, 1]); expect(freeEdges({ ...doc, segs: [...doc.segs, line('cut', [30, 0], [30, 60])] }, buildSheet({ ...doc, segs: [...doc.segs, line('cut', [30, 0], [30, 60])] }), new Set(doc.segs.map(s => s.id))).length).toBe(8)
+})
+
+test('walls leave the room the base was made with', () => {
+  const doc: Doc = { ...emptyDoc(), board: 3 }, base = basePanel(doc, 4), d = { ...doc, ...base }, sheet = buildSheet(d)
+  expect(suggest(d, sheet, freeEdges(d, sheet, new Set([base.segs[0].id]))[0])).toBeCloseTo(30 + 4 + 1.5)
 })
