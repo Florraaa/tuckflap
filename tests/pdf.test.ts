@@ -5,7 +5,7 @@ import { expect, test } from 'vitest'
 import { inspect, plan as planOf } from '../src/core/fold'
 import { classify, interpret } from '../src/core/interpret'
 import { readPdf } from '../src/core/pdf-read'
-import { writePdf } from '../src/core/pdf-write'
+import { unprintable, writePdf } from '../src/core/pdf-write'
 import { buildSheet } from '../src/core/sheet'
 import { TEMPLATES } from '../src/core/templates'
 import { newId, pt, type Doc, type Kind, type Pt, type Seg } from '../src/core/types'
@@ -82,4 +82,12 @@ test('SVG path data', async () => {
   expect(quarter.length).toBe(1)
   expect(quarter[0][1][0]).toBeCloseTo(2.761, 2); expect(quarter[0][3]).toEqual([5, 5])
   expect(parsePath('M0 0A5 5 0 1 1 5 5').length).toBe(3)
+})
+
+test('any name can be saved', async () => {
+  const doc = TEMPLATES[0].make({ block: [100, 80, 30], board: 1.5, clearance: 1, insert: 0 }), at = doc.marks[0].at
+  for (const [name, back] of [['上盖', '__'], ['Víko č', 'Víko _'], ['Bob’s “lid” – €5', 'Bob’s “lid” – €5'], ['Lid ✓', 'Lid _']]) {
+    const d = { ...doc, material: name, marks: [...doc.marks, { id: newId(), type: 'name' as const, at: [at[0], at[1] + 20] as Pt, text: name }] }
+    const r = interpret(await read(await writePdf(d, name))); expect(r.doc.marks.find(m => m.type === 'name')?.text).toBe(back); expect(unprintable(d)).toEqual(name === back ? [] : [name])
+  }
 })

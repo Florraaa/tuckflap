@@ -3,7 +3,7 @@ import workerUrl from 'pdfjs-dist/build/pdf.worker.min.mjs?url'
 import { readDxf, writeDxf, writeSvg } from '../core/cutfile'
 import { interpret, type Raw, type Role } from '../core/interpret'
 import { readPdf } from '../core/pdf-read'
-import { writePdf } from '../core/pdf-write'
+import { unprintable, writePdf } from '../core/pdf-write'
 import { compare, drawing, dropDraft, get, load, set, toast } from './store'
 import { readSvg } from './svg-read'
 import { stage } from './stage'
@@ -116,7 +116,8 @@ export async function save(as = false): Promise<boolean> {
     set({ file, foreign: false, stale: false, dirty: get().doc !== doc })
     if (!get().dirty) dropDraft()
     await desk().watch(file)
-    toast(`Saved ${file.split('/').pop()}`)
+    const odd = unprintable(doc)
+    toast(`Saved ${file.split('/').pop()}${odd.length ? `. A PDF cannot hold every letter of “${odd.join('”, “')}”, so those show as _ when it is opened again` : ''}`, !!odd.length)
     return true
   } catch (e) { toast(`Could not save: ${message(e)}`, true); return false }
 }

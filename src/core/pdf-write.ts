@@ -51,7 +51,7 @@ export async function writePdf(doc: Doc, title: string, views: { image: Uint8Arr
   // Labels on panels: moved aside when they would sit on top of each other, but never off what they describe
   const sheet = buildSheet(doc), loops = outlines(doc.segs.filter(s => s.kind === 'add' || s.kind === 'peel')).map(o => o.loop).sort((a, b) => a.length && b.length ? bounds(a).w * bounds(a).h - bounds(b).w * bounds(b).h : 0)
   for (const m of doc.marks) {
-    const l = markLabel(m), patch = m.type === 'add' || m.type === 'peel', home = patch ? loops.find(o => inLoop(m.at, o)) : undefined, face = faceAt(sheet, m.at)
+    const l = printable(markLabel(m)), patch = m.type === 'add' || m.type === 'peel', home = patch ? loops.find(o => inLoop(m.at, o)) : undefined, face = faceAt(sheet, m.at)
     const same = (p: Pt) => (patch ? !!home && inLoop(p, home) && loops.find(o => inLoop(p, o)) === home : !!face && faceAt(sheet, p) === face)
     const box = home ? bounds(home) : face ? bounds(face.loop.map(i => sheet.pts[i])) : { w: 99, h: 99 }, tall = box.h > box.w * 1.5, one = font.widthOfTextAtSize(l, 1)
     const size = Math.max(1.2, Math.min(2.6, (Math.max(box.w, box.h) * 0.85) / one, Math.min(box.w, box.h) * 0.6)), w = one * size
@@ -68,8 +68,8 @@ export async function writePdf(doc: Doc, title: string, views: { image: Uint8Arr
 
   // Title block
   bar(side, foot - 4, W - 2 * side, 0.2)
-  text(ascii(title), side, foot - 11, 4.2, bold)
-  text(boardLabel(doc), side, foot - 18, 3); text(blockLabel(doc), side, foot - 23, 3)
+  text(printable(title), side, foot - 11, 4.2, bold)
+  text(printable(boardLabel(doc)), side, foot - 18, 3); text(blockLabel(doc), side, foot - 23, 3)
   text('Scale 1:1. Drawn from the inside of the box.', side, foot - 30, 2.4)
   bar(side, foot - 36.5, 50, 0.6); bar(side, foot - 37.7, 0.2, 3); bar(side + 50, foot - 37.7, 0.2, 3); text('50 mm: measure this after printing', side + 53, foot - 37.2, 2.2)
   const legend = (['cut', 'valley', 'mountain', 'perf', 'add', 'peel'] as const).filter(k => (k !== 'add' && k !== 'peel') || doc.segs.some(s => s.kind === k))
@@ -83,11 +83,11 @@ export async function writePdf(doc: Doc, title: string, views: { image: Uint8Arr
   // Folding and assembly, six pictures to a page
   for (let start = 0; start < views.length; start += 6) {
     const p2 = pdf.addPage([pt(297), pt(210)]), cw = 84, ch = 66
-    text(ascii(`${title}: folding sequence`), 15, 194, 4.2, bold, p2)
+    text(printable(`${title}: folding sequence`), 15, 194, 4.2, bold, p2)
     for (const [i, v] of views.slice(start, start + 6).entries()) {
       const img = await pdf.embedPng(v.image), k = Math.min(cw / img.width, ch / img.height), x = 15 + (i % 3) * (cw + 7.5), y = 118 - Math.floor(i / 3) * 90
       p2.drawImage(img, { x: pt(x), y: pt(y), width: pt(img.width * k), height: pt(img.height * k) })
-      const words = ascii(v.caption).split(' '), rows = ['']
+      const words = printable(v.caption).split(' '), rows = ['']
       for (const w of words) font.widthOfTextAtSize(`${rows[rows.length - 1]} ${w}`, pt(2.8)) > pt(cw) ? rows.push(w) : (rows[rows.length - 1] = `${rows[rows.length - 1]} ${w}`.trim())
       rows.slice(0, 3).forEach((r, n) => text(r, x, y - 5 - n * 4, 2.8, font, p2))
     }
@@ -97,8 +97,8 @@ export async function writePdf(doc: Doc, title: string, views: { image: Uint8Arr
   const layers = buildLayers(doc, sheet)
   if (cutList && sheet.parts.length) {
     const list = production(doc, sheet, layers), out = layOut(doc, layers.patches, 260), low = Math.min(0, ...out.map(o => o.at[1])), table = 32 + list.rows.length * 5.5, W3 = Math.max(297, ...out.map(o => o.at[0] + o.w + 30)), H3 = Math.max(210, table + 22 - low + 18), p3 = pdf.addPage([pt(W3), pt(H3)])
-    text(ascii(`${title}: what to cut`), 15, H3 - 16, 4.2, bold, p3)
-    const cols = [15, 60, 105, 130, 175, 195, 222], row = (cells: string[], y: number, f = font) => cells.forEach((c, i) => text(ascii(c), cols[i], y, 2.8, f, p3))
+    text(printable(`${title}: what to cut`), 15, H3 - 16, 4.2, bold, p3)
+    const cols = [15, 60, 105, 130, 175, 195, 222], row = (cells: string[], y: number, f = font) => cells.forEach((c, i) => text(printable(c), cols[i], y, 2.8, f, p3))
     row(['Piece', 'Material', 'Thickness', 'Size, mm', 'Count', 'Area, cm²', 'Weight, g (est.)'], H3 - 26, bold)
     list.rows.forEach((r, i) => row([r.what, r.material, `${+r.t.toFixed(2)} mm`, `${r.w.toFixed(1)} x ${r.h.toFixed(1)}`, String(r.count), (r.area * r.count).toFixed(1), r.weight.toFixed(1)], H3 - 32 - i * 5.5))
     text(`Total ${list.weight.toFixed(0)} g. Cutting ${(list.cut / 1000).toFixed(2)} m, folding ${(list.fold / 1000).toFixed(2)} m.`, 15, H3 - 34 - list.rows.length * 5.5, 2.8, font, p3)
@@ -107,11 +107,13 @@ export async function writePdf(doc: Doc, title: string, views: { image: Uint8Arr
         const q = c.map(s => mapSeg(s, p => [pt(p[0] + 15), pt(p[1] + H3 - table - 14)])), closed = dist(q[0].p, q[q.length - 1].q) < 0.01
         p3.pushOperators(pushGraphicsState(), setStrokingRgbColor(0, 0, 0), setLineWidth(pt(0.25)), moveTo(...q[0].p), ...q.map(s => (s.c ? appendBezierCurve(...s.c[0], ...s.c[1], ...s.q) : lineTo(...s.q))), ...(closed ? [closePath()] : []), stroke(), popGraphicsState())
       }
-      text(ascii(`${o.patch.material.name} ${+o.patch.t.toFixed(2)} mm`), o.at[0] + 15, o.at[1] + H3 - table - 18.5, 2.4, font, p3)
+      text(printable(`${o.patch.material.name} ${+o.patch.t.toFixed(2)} mm`), o.at[0] + 15, o.at[1] + H3 - table - 18.5, 2.4, font, p3)
     }
   }
   return pdf.save()
 }
 
-/** The standard PDF fonts cover Latin-1 only. */
-const ascii = (s: string) => s.normalize('NFC').replace(/[^\x20-\x7e\xa0-\xff]/g, '_')
+/** The standard PDF fonts cover Western European letters only (WinAnsi); anything else would stop the file from being written. */
+export const printable = (s: string) => s.normalize('NFC').replace(/[^\x20-\x7e\xa1-\xac\xae-\xff€‚ƒ„…†‡ˆ‰Š‹ŒŽ‘’“”•–—˜™š›œžŸ]/gu, c => (/\s/.test(c) ? ' ' : '_'))
+/** Names in a drawing that lose letters on the way into a PDF. */
+export const unprintable = (doc: Doc) => [...new Set([doc.material, ...doc.marks.flatMap(m => [m.text, m.material])])].filter((s): s is string => !!s && printable(s).replace(/\s/g, '') !== s.normalize('NFC').replace(/\s/g, ''))
