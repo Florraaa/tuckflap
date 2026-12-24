@@ -1,14 +1,15 @@
-import { bounds, dist, flatten, isFold, type Doc, type Kind, type Mark, type Pt, type Seg } from './types'
+import { material, type Material } from './materials'
+import { bounds, dist, flatten, isBoard, isFold, type Doc, type Kind, type Mark, type Pt, type Seg } from './types'
 
 /** Lines closer than this are treated as touching (mm). */
 export const SNAP = 0.1
 
 export interface Edge { u: number; v: number; seg: Seg }
 /** Loops are vertex indices; the outer loop runs counter-clockwise. */
-export interface Face { id: number; loop: number[]; holes: number[][]; area: number; part: number; glue: boolean }
+export interface Face { id: number; loop: number[]; holes: number[][]; area: number; part: number; glue: boolean; name?: string; tear?: Mark }
 /** A shared fold (or perforation). Face `a` lies left of u→v, `b` right. */
 export interface Hinge { a: number; b: number; u: number; v: number; seg: Seg }
-export interface Part { faces: number[]; base: number; mark?: Mark }
+export interface Part { faces: number[]; base: number; mark?: Mark; t: number; material: Material; grain?: number }
 export interface Sheet {
   pts: Pt[]; edges: Edge[]; faces: Face[]; hinges: Hinge[]; parts: Part[]
   /** Cut-line ends that meet nothing */
@@ -43,6 +44,19 @@ export function crossing(a: Pt, b: Pt, c: Pt, d: Pt): [number, number] | null {
   return t >= 0 && t <= 1 && u >= 0 && u <= 1 ? [t, u] : null
 }
 
+/** Hands out one index per distinct point; points within SNAP share it. */
+export function vertices() {
+  const pts: Pt[] = [], grid = new Map<string, number[]>()
+  const vertex = (p: Pt) => {
+    const gx = Math.floor(p[0] / SNAP), gy = Math.floor(p[1] / SNAP)
+    for (let i = -1; i < 2; i++) for (let j = -1; j < 2; j++) for (const k of grid.get(`${gx + i},${gy + j}`) ?? []) if (dist(pts[k], p) < SNAP) return k
+    const key = `${gx},${gy}`
+    grid.set(key, [...(grid.get(key) ?? []), pts.push(p) - 1])
+    return pts.length - 1
+  }
+  return { pts, vertex }
+}
+
 /** Split every line where others touch it, and merge coincident points and edges. */
 function planarize(segs: Seg[]) {
   const raw = segs.flatMap(seg => { const f = flatten(seg); return f.slice(1).map((q, i) => ({ a: f[i], b: q, seg, cuts: [0, 1] })) }).filter(e => dist(e.a, e.b) > 1e-6)
@@ -60,17 +74,10 @@ function planarize(segs: Seg[]) {
     const x = !touched && crossing(e.a, e.b, f.a, f.b)
     if (x) { e.cuts.push(x[0]); f.cuts.push(x[1]) }
   }
-  const pts: Pt[] = [], grid = new Map<string, number[]>()
-  const vertex = (p: Pt) => {
-    const gx = Math.floor(p[0] / SNAP), gy = Math.floor(p[1] / SNAP)
-    for (let i = -1; i < 2; i++) for (let j = -1; j < 2; j++) for (const k of grid.get(`${gx + i},${gy + j}`) ?? []) if (dist(pts[k], p) < SNAP) return k
-    const key = `${gx},${gy}`
-    grid.set(key, [...(grid.get(key) ?? []), pts.push(p) - 1])
-    return pts.length - 1
-  }
+  const { pts, vertex } = vertices()
   // Real endpoints claim vertices first so computed crossings snap to them, not the reverse.
   for (const s of segs) { vertex(s.p); vertex(s.q) }
-  const rank: Record<Kind, number> = { cut: 0, perf: 1, valley: 2, mountain: 2 }
+  const rank: Record<Kind, number> = { add: 0, peel: 0, cut: 1, perf: 2, valley: 3, mountain: 3 }
   const edges = new Map<string, Edge>()
   for (const e of raw) {
     const ids = e.cuts.sort((a, b) => a - b).map(t => vertex([e.a[0] + (e.b[0] - e.a[0]) * t, e.a[1] + (e.b[1] - e.a[1]) * t]))
@@ -84,8 +91,9 @@ function planarize(segs: Seg[]) {
   return { pts, edges: [...edges.values()] }
 }
 
-export function buildSheet(doc: Doc): Sheet {
-  const { pts, edges } = planarize(doc.segs)
+/** Areas enclosed by a set of lines, with the areas that lie either side of every line. */
+export function arrange(segs: Seg[]) {
+  const { pts, edges } = planarize(segs)
   // Half-edges: 2i runs u→v, 2i+1 runs v→u
   const from = (h: number) => (h & 1 ? edges[h >> 1].v : edges[h >> 1].u), to = (h: number) => from(h ^ 1)
   const out: number[][] = pts.map(() => [])
@@ -94,7 +102,7 @@ export function buildSheet(doc: Doc): Sheet {
   for (const o of out) o.sort((a, b) => dir(a) - dir(b))
 
   const faceOf = new Array<number>(edges.length * 2).fill(-1), seen = new Set<number>()
-  const faces: Face[] = [], outer: { loop: number[]; walk: number[] }[] = []
+  const areas: { loop: number[]; holes: number[][]; area: number }[] = [], outer: { loop: number[]; walk: number[] }[] = []
   for (let h0 = 0; h0 < edges.length * 2; h0++) {
     if (seen.has(h0)) continue
     const walk: number[] = []
@@ -105,23 +113,28 @@ export function buildSheet(doc: Doc): Sheet {
     }
     const loop = walk.map(from), area = signedArea(loop.map(i => pts[i]))
     if (area > 0.01) {
-      for (const h of walk) faceOf[h] = faces.length
-      faces.push({ id: faces.length, loop: despike(loop), holes: [], area, part: -1, glue: false })
+      for (const h of walk) faceOf[h] = areas.length
+      areas.push({ loop: despike(loop), holes: [], area })
     } else if (area < -0.01) outer.push({ loop, walk })
   }
-
-  const poly = (l: number[]) => l.map(i => pts[i])
-  const within = (p: Pt, f: Face) => inLoop(p, poly(f.loop)) && !f.holes.some(h => inLoop(p, poly(h)))
-  // An outline floating inside another face is a hole in it
+  // An outline floating inside another area is a hole in it
   const nested = new Set<number>()
   for (const { loop, walk } of outer) {
     const own = new Set(loop)
-    const host = faces.filter(f => !f.loop.some(v => own.has(v)) && inLoop(pts[loop[0]], poly(f.loop))).sort((a, b) => a.area - b.area)[0]
+    const host = areas.map((a, i) => ({ a, i })).filter(({ a }) => !a.loop.some(v => own.has(v)) && inLoop(pts[loop[0]], a.loop.map(i => pts[i]))).sort((x, y) => x.a.area - y.a.area)[0]
     if (!host) continue
-    host.holes.push(despike(loop))
-    for (const h of walk) faceOf[h] = host.id // so a flap cut from the middle of a panel hinges on it
-    for (const f of faces) if (f.loop.some(v => own.has(v))) nested.add(f.id)
+    host.a.holes.push(despike(loop))
+    for (const h of walk) faceOf[h] = host.i // so a flap cut from the middle of a panel hinges on it
+    areas.forEach((a, i) => { if (a.loop.some(v => own.has(v))) nested.add(i) })
   }
+  return { pts, edges, areas, faceOf, nested, out }
+}
+
+export function buildSheet(doc: Doc): Sheet {
+  const { pts, edges, areas, faceOf, nested, out } = arrange(doc.segs.filter(s => isBoard(s.kind)))
+  const faces: Face[] = areas.map((a, id) => ({ ...a, id, part: -1, glue: false }))
+  const poly = (l: number[]) => l.map(i => pts[i])
+  const within = (p: Pt, f: Face) => inLoop(p, poly(f.loop)) && !f.holes.some(h => inLoop(p, poly(h)))
 
   const hinges: Hinge[] = [], group = faces.map(f => f.id), neighbours: [number, number][] = []
   const find = (i: number): number => (group[i] === i ? i : (group[i] = find(group[i])))
@@ -134,8 +147,16 @@ export function buildSheet(doc: Doc): Sheet {
   })
 
   const at = (m: Mark) => faces.find(f => within(m.at, f))?.id ?? -1
-  const bases = new Map<number, Mark>()
-  for (const m of doc.marks) { const f = at(m); if (f >= 0) m.type === 'glue' ? (faces[f].glue = true) : bases.set(f, m) }
+  const bases = new Map<number, Mark>(), boards = new Map<number, Mark>()
+  for (const m of doc.marks) {
+    const f = at(m)
+    if (f < 0) continue
+    if (m.type === 'glue') faces[f].glue = true
+    if (m.type === 'tear') faces[f].tear = m
+    if (m.type === 'name') faces[f].name = m.text
+    if (m.type === 'base') bases.set(f, m)
+    if (m.type === 'board') boards.set(find(f), m)
+  }
 
   const folded = new Set(hinges.map(h => find(h.a)))
   const offcut = (g: number) => !folded.has(g) && ![...bases.keys()].some(b => find(b) === g) &&
@@ -145,7 +166,8 @@ export function buildSheet(doc: Doc): Sheet {
     if (offcut(g)) continue // windows and scrap
     const ids = faces.filter(f => find(f.id) === g).map(f => f.id)
     const base = ids.find(i => bases.has(i)) ?? ids.reduce((a, b) => (faces[b].area > faces[a].area + 0.01 ? b : a))
-    parts.push({ faces: ids, base, mark: bases.get(base) })
+    const own = boards.get(g)
+    parts.push({ faces: ids, base, mark: bases.get(base), t: own?.t ?? doc.board, material: material(own?.material ?? doc.material), grain: own?.grain ?? doc.grain })
   }
   // Left to right on the sheet is also the order of assembly
   const left = (p: Part) => Math.min(...p.faces.flatMap(f => faces[f].loop.map(v => pts[v][0])))

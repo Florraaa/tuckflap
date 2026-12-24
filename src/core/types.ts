@@ -1,25 +1,42 @@
 export type Pt = [number, number]
 export type V3 = [number, number, number]
-export type Kind = 'cut' | 'valley' | 'mountain' | 'perf'
+/** `add` and `peel` outline areas laid on top of the board; the rest shape the board itself. */
+export type Kind = 'cut' | 'valley' | 'mountain' | 'perf' | 'add' | 'peel'
+/** crease = pressed line (default), halfcut = cut part way from the outside, vgroove = V milled from the inside */
+export type Method = 'halfcut' | 'vgroove'
 
 /** One straight line, or a cubic curve when `c` holds control points. Millimetres, y up. */
-export interface Seg { id: number; kind: Kind; p: Pt; q: Pt; c?: [Pt, Pt]; angle?: number; step?: number }
+export interface Seg { id: number; kind: Kind; p: Pt; q: Pt; c?: [Pt, Pt]; angle?: number; step?: number; method?: Method }
 
-/** Text placed inside a panel. BASE = the panel that stays on the table, GLUE = glued flap. */
-export interface Mark { id: number; type: 'base' | 'glue'; at: Pt; pos?: V3; rot?: V3; via?: 'x' | 'y' | 'z' }
+/**
+ * Text placed on a panel or an add-on.
+ * base: the panel that stays on the table, and where its part goes. glue: a glued flap. tear: a panel torn off by hand.
+ * name: what to call a panel. board: material of this part. add / peel: describes the outlined area it sits in.
+ */
+export interface Mark {
+  id: number; type: 'base' | 'glue' | 'tear' | 'name' | 'board' | 'add' | 'peel'; at: Pt
+  pos?: V3; rot?: V3; via?: 'x' | 'y' | 'z'
+  step?: number; text?: string
+  /** Thickness added, peeled off, or of the board; mm */
+  t?: number; material?: string; side?: 'inside' | 'outside'
+  /** Flute or grain direction in degrees, 0 = along the sheet's width */
+  grain?: number
+}
 
 export interface Doc {
   segs: Seg[]
   marks: Mark[]
-  /** Board thickness, mm */
+  /** Board thickness, mm; a `board` mark overrides it for one part */
   board: number
+  material: string
+  grain?: number
   /** Product inside the box: a plain rectangular block, width x depth x height, mm */
   block: V3
   /** Block offset from the centre of the base panel's surface */
   blockPos: V3
 }
 
-export const emptyDoc = (): Doc => ({ segs: [], marks: [], board: 1.5, block: [100, 80, 30], blockPos: [0, 0, 0] })
+export const emptyDoc = (): Doc => ({ segs: [], marks: [], board: 1.5, material: 'E-flute', block: [100, 80, 30], blockPos: [0, 0, 0] })
 
 const MM = 72 / 25.4
 export const mm = (pt: number) => pt / MM
@@ -31,8 +48,11 @@ export const STYLE: Record<Kind, { color: string; dash: number[]; label: string;
   valley: { color: '#0000ff', dash: [3, 1.5], label: 'Valley fold', hint: 'dashed blue, folds up' },
   mountain: { color: '#ff0000', dash: [4, 1.2, 0.6, 1.2], label: 'Mountain fold', hint: 'dash-dot red, folds down' },
   perf: { color: '#00a651', dash: [0.5, 1], label: 'Perforation', hint: 'dotted green, stays flat' },
+  add: { color: '#ff8000', dash: [6, 1.5], label: 'Added piece', hint: 'long-dash orange, a piece stuck on' },
+  peel: { color: '#e000a0', dash: [1.5, 1.5], label: 'Peeled area', hint: 'short-dash magenta, a layer peeled off' },
 }
 export const isFold = (k: Kind) => k === 'valley' || k === 'mountain'
+export const isBoard = (k: Kind) => k !== 'add' && k !== 'peel'
 export const foldAngle = (s: Seg) => (isFold(s.kind) ? s.angle ?? 90 : 0)
 
 let last = 0

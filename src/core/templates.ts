@@ -1,12 +1,12 @@
 import { emptyDoc, newId, type Doc, type Kind, type Pt, type V3 } from './types'
 
-export interface Spec { block: V3; board: number; clearance: number; insert: number }
+export interface Spec { block: V3; board: number; clearance: number; insert: number; material?: string }
 type Fold = { step?: number; angle?: number; kind?: Kind }
 
 /** Collects lines. Folds overwrite cuts where they coincide, so outlines can be drawn closed. */
 class Draft {
   doc: Doc
-  constructor(s: Spec) { this.doc = { ...emptyDoc(), block: s.block, board: s.board } }
+  constructor(s: Spec) { this.doc = { ...emptyDoc(), block: s.block, board: s.board, ...(s.material && { material: s.material }) } }
   cut(...ps: Pt[]) { for (let i = 1; i < ps.length; i++) if (ps[i][0] !== ps[i - 1][0] || ps[i][1] !== ps[i - 1][1]) this.doc.segs.push({ id: newId(), kind: 'cut', p: ps[i - 1], q: ps[i] }); return this }
   shape(...ps: Pt[]) { return this.cut(...ps, ps[0]) }
   rect(x0: number, y0: number, x1: number, y1: number) { return this.shape([x0, y0], [x1, y0], [x1, y1], [x0, y1]) }

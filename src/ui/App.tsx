@@ -1,15 +1,19 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { SIDES } from '../core/fold'
+import { ITEMS } from '../core/extras'
+import { SIDES, type Item } from '../core/fold'
+import type { Patch } from '../core/layers'
+import { MATERIALS, material } from '../core/materials'
 import { chains } from '../core/pdf-write'
 import { TEMPLATES, type Spec } from '../core/templates'
-import { STYLE, bounds, dist, emptyDoc, flatten, isFold, segPoints, type Kind, type V3 } from '../core/types'
+import { STYLE, bounds, dist, emptyDoc, flatten, isFold, segPoints, type Kind, type Mark, type Method, type V3 } from '../core/types'
 import type { Role } from '../core/interpret'
 import { onChanged, openFile, reload, safeToReplace, setRole } from './files'
+import { faceAt } from '../core/sheet'
 import { Sheet2D } from './Sheet2D'
 import { stage } from './stage'
-import { DEFAULT_SPEC, commit, corner, dropDraft, fillet, fromTemplate, get, load, lostDraft, moveBy, patchSegs, placePart, run, scaleAll, set, setKind, subscribe, toast, use, type Board, type Tool } from './store'
+import { DEFAULT_SPEC, commit, corner, cover, dropDraft, editPatch, fillet, fromTemplate, get, load, lostDraft, moveBy, offsetCopy, panelMark, patchSegs, pickedPatch, placePart, remove, resizePatch, run, scaleAll, selectPatch, set, setKind, subscribe, toast, use, type Board, type Tool } from './store'
 
-const KINDS: Kind[] = ['cut', 'valley', 'mountain', 'perf']
+const KINDS: Kind[] = ['cut', 'valley', 'mountain', 'perf', 'add', 'peel']
 const fix = (v: number) => String(+v.toFixed(2))
 
 /** Number box: commits on Enter or blur, arrow keys step. */
@@ -26,25 +30,41 @@ function Num({ label, value, onChange, unit = 'mm', min = -Infinity, max = Infin
 }
 const Section = ({ title, children, tone }: { title: string; children: React.ReactNode; tone?: string }) => <section className={tone}><h2>{title}</h2>{children}</section>
 
-const Line = ({ kind }: { kind: Kind }) => <svg width="30" height="8" aria-hidden><path d="M1 4H29" stroke={STYLE[kind].color} strokeWidth="1.6" strokeDasharray={{ cut: '', valley: '6 3', mountain: '8 2.5 1.5 2.5', perf: '1.6 2.4' }[kind]} /></svg>
+const Line = ({ kind }: { kind: Kind }) => <svg width="30" height="8" aria-hidden><path d="M1 4H29" stroke={STYLE[kind].color} strokeWidth="1.6" strokeDasharray={{ cut: '', valley: '6 3', mountain: '8 2.5 1.5 2.5', perf: '1.6 2.4', add: '11 3', peel: '3 3' }[kind]} /></svg>
 
-const BOARDS = [[0.4, 'Folding carton'], [1.5, 'E-flute'], [2, 'Greyboard'], [3, 'B-flute']] as const
+const boards = MATERIALS.filter(m => m.use === 'board')
+function MaterialPick({ value, onPick, all, none }: { value: string | undefined; onPick: (name: string | undefined) => void; all?: boolean; none?: string }) {
+  const odd = value && !MATERIALS.some(m => m.name === value)
+  return <label className="num pick"><span>Material</span><select value={value ?? ''} onChange={e => onPick(e.target.value || undefined)}>
+    {none && <option value="">{none}</option>}{odd && <option>{value}</option>}
+    {all && <optgroup label="Sheets and extras">{MATERIALS.filter(m => m.use === 'add').map(m => <option key={m.name}>{m.name}</option>)}</optgroup>}
+    <optgroup label="Board">{boards.map(m => <option key={m.name}>{m.name}</option>)}</optgroup></select></label>
+}
+/** One of a few options, side by side. */
+function Choice<T extends string | number | undefined>({ label, value, options, onPick }: { label: string; value: T; options: [T, string][]; onPick: (v: T) => void }) {
+  return <div className="choice"><span>{label}</span><div className="seg-ctl" role="group" aria-label={label}>{options.map(([v, n]) => <button key={n} className={v === value ? 'on' : ''} aria-pressed={v === value} onClick={() => onPick(v)}>{n}</button>)}</div></div>
+}
+const GRAIN: [number | undefined, string][] = [[undefined, 'Not set'], [0, 'Across ↔'], [90, 'Up ↕']]
 function SpecFields({ spec, onChange, insert }: { spec: Spec; onChange: (s: Spec) => void; insert?: boolean }) {
   const dim = (i: number) => (v: number) => onChange({ ...spec, block: spec.block.map((x, j) => (j === i ? v : x)) as V3 })
   return <>
     <div className="row3">{['Width', 'Depth', 'Height'].map((l, i) => <Num key={l} label={l} value={spec.block[i]} min={1} max={2000} onChange={dim(i)} />)}</div>
     <div className="row2"><Num label="Board" value={spec.board} min={0.1} max={10} step={0.1} onChange={board => onChange({ ...spec, board })} /><Num label="Clearance" value={spec.clearance} min={0} max={100} step={0.5} onChange={clearance => onChange({ ...spec, clearance })} /></div>
-    <div className="chips">{BOARDS.map(([t, n]) => <button key={n} className={spec.board === t ? 'on' : ''} onClick={() => onChange({ ...spec, board: t })}>{n} {t}</button>)}</div>
+    <MaterialPick value={spec.material ?? 'E-flute'} onPick={n => onChange({ ...spec, material: n, board: material(n).t })} />
     {insert && <div className="row2"><Num label="Insert margin" value={spec.insert} min={0} max={200} onChange={i => onChange({ ...spec, insert: i })} /><p className="hint">0 leaves the insert out</p></div>}
   </>
 }
 
 function SelectionPanel() {
   const sel = use(s => s.sel), doc = use(s => s.doc), nodes = use(s => s.nodes), sheet = use(s => s.sheet), kind = use(s => s.kind)
-  const [r, setR] = useState(3), [by, setBy] = useState<[number, number]>([0, 0]), [real, setReal] = useState<number>()
+  const [gap, setGap] = useState(5), [r, setR] = useState(3), [by, setBy] = useState<[number, number]>([0, 0]), [real, setReal] = useState<number>()
   const segs = doc.segs.filter(s => sel.has(s.id)), folds = segs.filter(s => isFold(s.kind)), one = segs.length === 1 && !segs[0].c ? segs[0] : null
   const same = <T,>(v: T[]) => (new Set(v).size === 1 ? v[0] : undefined), angle = same(folds.map(s => s.angle ?? 90)), step = same(folds.map(s => s.step)), now = segs.length ? same(segs.map(s => s.kind)) : kind
   useEffect(() => setReal(undefined), [sel])
+  const patch = use(pickedPatch), face = use(s => s.face), tool = use(s => s.tool)
+  if (tool === 'place') return <Palette />
+  if (patch) return <PatchPanel patch={patch} />
+  if (face >= 0 && sheet.faces[face]?.part >= 0 && !sel.size) return <PanelPanel face={face} />
   if (nodes.length) return <Section title={`${nodes.length} point${nodes.length > 1 ? 's' : ''}`}><p className="hint">Drag a point to stretch the lines attached to it, or type a distance.</p><div className="row2"><Num label="Right" value={by[0]} onChange={v => setBy([v, by[1]])} /><Num label="Up" value={by[1]} onChange={v => setBy([by[0], v])} /></div><button className="wide" onClick={() => moveBy(...by)}>Move points</button></Section>
   return (
     <Section title={segs.length ? `${segs.length} line${segs.length > 1 ? 's' : ''} selected` : 'Line style'}>
@@ -52,10 +72,12 @@ function SelectionPanel() {
       {folds.length > 0 && <>
         <div className="row2"><Num label="Fold angle" unit="°" value={angle} placeholder="mixed" min={0} max={180} step={5} onChange={a => patchSegs(sel, s => (isFold(s.kind) ? { ...s, angle: a } : s))} /><Num label="Fold order" unit="" value={step} placeholder="auto" min={1} max={99} onChange={v => patchSegs(sel, s => (isFold(s.kind) ? { ...s, step: Math.round(v) } : s))} /></div>
         <input type="range" min={0} max={180} step={5} value={angle ?? 90} aria-label="Fold angle" onChange={e => patchSegs(sel, s => (isFold(s.kind) ? { ...s, angle: +e.target.value } : s))} />
+        <Choice<Method | undefined> label="Made by" value={same(folds.map(s => s.method))} options={[[undefined, 'Crease'], ['halfcut', 'Half cut'], ['vgroove', 'V groove']]} onPick={m => patchSegs(sel, ({ method: _, ...s }) => (m && isFold(s.kind) ? { ...s, method: m } : s))} />
         {folds.some(s => s.step !== undefined) && <button className="link" onClick={() => patchSegs(sel, ({ step: _, ...s }) => s)}>Use automatic order</button>}
       </>}
       {one && <div className="row2"><Num label="Length" value={dist(one.p, one.q)} min={0.1} step={1} onChange={l => { const k = l / dist(one.p, one.q); patchSegs(sel, s => ({ ...s, q: [s.p[0] + (s.q[0] - s.p[0]) * k, s.p[1] + (s.q[1] - s.p[1]) * k] })) }} /><Num label="True length" value={real} placeholder="rescale" min={0.1} onChange={v => { setReal(v); scaleAll(v / dist(one.p, one.q)) }} /></div>}
       {one && <p className="hint">Length changes this line. True length rescales the whole drawing, for files that were not drawn 1:1.</p>}
+      {segs.some(s => !s.c) && <div className="row2"><Num label="Parallel copy at" value={gap} onChange={setGap} /><button onClick={() => offsetCopy(gap)}>Offset copy</button></div>}
       {corner() && <div className="row2"><Num label="Corner radius" value={r} min={0.1} onChange={setR} /><button onClick={() => fillet(r)}>Round corner</button></div>}
       {segs.length > 0 && <div className="actions"><button onClick={() => run('split')}>Split at crossings</button><button onClick={() => run('mirror-x')}>Mirror</button><button onClick={() => run('rotate')}>Rotate 90°</button></div>}
       {!segs.length && sheet.faces.length === 0 && <p className="hint">Draw a closed outline in Cut, then add folds across it. Type a number while drawing to set an exact length.</p>}
@@ -63,13 +85,56 @@ function SelectionPanel() {
   )
 }
 
+function Palette() {
+  const p = use(s => s.placing), item = ITEMS.find(i => i.id === p.id)!, to = (change: Partial<typeof p>) => set({ placing: { ...p, ...change } })
+  return <Section title="Add or take away">
+    {(['Stick on', 'Take away'] as const).map(g => <div key={g} className="palette"><h3>{g}</h3><div>{ITEMS.filter(i => i.group === g).map(i => <button key={i.id} className={i.id === p.id ? 'on' : ''} aria-pressed={i.id === p.id} title={i.hint} onClick={() => to({ id: i.id, w: i.w, h: i.h, side: i.add?.side ?? 'inside' })}>{i.name}</button>)}</div></div>)}
+    <p className="hint">{item.hint && `${item.hint}. `}{item.edge ? 'Click near a cut edge.' : 'Click on a panel.'}</p>
+    <div className="row2">{item.id !== 'tear' && <Num label={item.round === 'full' && item.w === item.h ? 'Diameter' : item.edge ? 'Along the edge' : 'Width'} value={p.w} min={0.5} onChange={w => to({ w, ...(item.round === 'full' && item.w === item.h && { h: w }) })} />}{!(item.round === 'full' && item.w === item.h) && <Num label={item.id === 'tear' ? 'Strip width' : item.edge ? 'Across the edge' : 'Height'} value={p.h} min={0.5} onChange={h => to({ h })} />}</div>
+    {item.add && <Choice label="Goes on the" value={p.side} options={[['inside', 'Inside'], ['outside', 'Outside']]} onPick={side => to({ side })} />}
+    {!item.edge && item.w !== item.h && <button className="wide" onClick={() => to({ turned: !p.turned })}>Turn 90° (X){p.turned ? ', turned' : ''}</button>}
+  </Section>
+}
+
+function PatchPanel({ patch: p }: { patch: Patch }) {
+  const doc = use(s => s.doc), b = bounds(p.outer), add = p.kind === 'add', folds = doc.segs.filter(s => isFold(s.kind) && get().sel.has(s.id)).length
+  return <Section title={add ? `${p.material.name}, ${fix(p.t)} mm` : `Peeled ${fix(p.t)} mm`}>
+    {add && <MaterialPick all none="Same as the board" value={p.mark?.material} onPick={n => editPatch(p, { material: n, t: undefined })} />}
+    <div className="row2"><Num label={add ? 'Thickness' : 'Depth peeled off'} value={p.t} min={0.01} step={0.1} onChange={t => editPatch(p, { t })} /><Num label="Happens at step" unit="" value={p.step} placeholder="before folding" min={0} max={99} onChange={v => editPatch(p, { step: Math.round(v) })} /></div>
+    <Choice label={add ? 'Stuck to the' : 'Peeled from the'} value={p.side > 0 ? 'inside' : 'outside'} options={[['inside', 'Inside'], ['outside', 'Outside']]} onPick={side => editPatch(p, { side })} />
+    {!folds && <div className="row2"><Num label="Width" value={b.w} min={0.5} onChange={w => resizePatch(p, w, b.h)} /><Num label="Height" value={b.h} min={0.5} onChange={h => resizePatch(p, b.w, h)} /></div>}
+    {p.step !== undefined && <button className="link" onClick={() => editPatch(p, { step: undefined })}>{add ? 'Stick on before folding' : 'Peel before folding'}</button>}
+    <div className="actions"><button onClick={() => run('duplicate')}>Duplicate</button><button onClick={() => run('rotate')}>Rotate 90°</button><button onClick={remove}>Delete</button></div>
+  </Section>
+}
+
+function PanelPanel({ face }: { face: number }) {
+  const sheet = use(s => s.sheet), layers = use(s => s.plan.layers), doc = use(s => s.doc), f = sheet.faces[face], part = sheet.parts[f.part], b = bounds(f.loop.map(i => sheet.pts[i])), [name, setName] = useState<string | null>(null)
+  const net = f.area - f.holes.reduce((n, h) => n + Math.abs(h.reduce((s, i, k) => { const p = sheet.pts[i], q = sheet.pts[h[(k + 1) % h.length]]; return s + p[0] * q[1] - q[0] * p[1] }, 0) / 2), 0), on = layers.patches.filter(p => p.faces.includes(face))
+  const board = doc.marks.find(m => m.type === 'board' && faceAt(sheet, m.at)?.part === f.part)
+  const own = (change: Partial<Mark>) => panelMark('board', board ? faceAt(sheet, board.at)!.id : part.base, { t: part.t, material: part.material.name, ...change })
+  useEffect(() => setName(null), [face])
+  return <Section title={f.name ?? 'Panel'}>
+    <label className="num"><span>Name</span><input value={name ?? f.name ?? ''} placeholder="For checks, steps and 3D files" onChange={e => setName(e.target.value)} onKeyDown={e => { if (e.key === 'Enter') e.currentTarget.blur() }} onBlur={() => { if (name !== null && name.trim() !== (f.name ?? '')) panelMark('name', face, name.trim() ? { text: name.trim() } : null); setName(null) }} /></label>
+    <p className="hint">{b.w.toFixed(1)} × {b.h.toFixed(1)} mm, {(net / 100).toFixed(1)} cm²</p>
+    <div className="actions"><button onClick={() => cover(face, 'add', part.t / 2 + 0.5, { side: 'inside' })}>Reinforce panel</button><button onClick={() => cover(face, 'add', 0, { side: 'outside', material: 'Paper' })}>Cover with paper</button><button onClick={() => cover(face, 'peel', 0, { side: 'inside', t: part.t / 2 })}>Peel a layer off</button></div>
+    <label className="check"><input type="checkbox" checked={f.glue} onChange={() => panelMark('glue', face, f.glue ? null : {})} />Glue flap</label>
+    <label className="check"><input type="checkbox" checked={!!f.tear} onChange={() => panelMark('tear', face, f.tear ? null : {})} />Torn off by hand to open</label>
+    {f.tear && <Num label="Torn off at step" unit="" value={f.tear.step} placeholder="last" min={1} max={99} onChange={v => panelMark('tear', face, { step: Math.round(v) })} />}
+    {on.length > 0 && <div className="on-it">{on.map((p, i) => <button key={i} className="link" onClick={() => selectPatch(p)}>{p.kind === 'add' ? `${p.material.name}, ${fix(p.t)} mm ${p.side > 0 ? 'inside' : 'outside'}` : `Peeled ${fix(p.t)} mm ${p.side > 0 ? 'inside' : 'outside'}`}</button>)}</div>}
+    {sheet.parts.length > 1 && <><h3>Board of this part</h3><MaterialPick value={part.material.name} onPick={n => own({ material: n, t: material(n).t })} /><Num label="Thickness" value={part.t} min={0.1} max={10} step={0.1} onChange={t => own({ t })} /></>}
+  </Section>
+}
+
 function BoxPanel() {
-  const origin = use(s => s.origin), doc = use(s => s.doc)
-  if (origin) { const t = TEMPLATES.find(t => t.id === origin.id)!; return <Section title={t.name}><SpecFields spec={origin.spec} insert={t.usesInsert} onChange={spec => fromTemplate(origin.id, spec, true)} /><p className="hint">The dieline follows these numbers until you edit a line by hand.</p></Section> }
+  const origin = use(s => s.origin), doc = use(s => s.doc), grain = <Choice label={material(doc.material).flute ? 'Flutes run' : 'Grain runs'} value={doc.grain} options={GRAIN} onPick={g => commit({ ...doc, grain: g })} />
+  if (origin) { const t = TEMPLATES.find(t => t.id === origin.id)!; return <Section title={t.name}><SpecFields spec={origin.spec} insert={t.usesInsert} onChange={spec => fromTemplate(origin.id, spec, true)} />{grain}<p className="hint">The box follows these numbers. Strips, tape and other pieces you add move with their panels. Moving a board line by hand ends this.</p></Section> }
   const dim = (i: number) => (v: number) => commit({ ...doc, block: doc.block.map((x, j) => (j === i ? v : x)) as V3 }), off = (i: number) => (v: number) => commit({ ...doc, blockPos: doc.blockPos.map((x, j) => (j === i ? v : x)) as V3 })
   return (
     <Section title="Board and block">
+      <MaterialPick value={doc.material} onPick={n => n && commit({ ...doc, material: n, board: material(n).t })} />
       <Num label="Board thickness" value={doc.board} min={0.1} max={10} step={0.1} onChange={board => commit({ ...doc, board })} />
+      {grain}
       <div className="row3">{['Width', 'Depth', 'Height'].map((l, i) => <Num key={l} label={l} value={doc.block[i]} min={1} max={2000} onChange={dim(i)} />)}</div>
       <div className="row3">{['Shift X', 'Shift Y', 'Lift'].map((l, i) => <Num key={l} label={l} value={doc.blockPos[i]} step={0.5} onChange={off(i)} />)}</div>
     </Section>
@@ -101,21 +166,30 @@ function StylesPanel() {
 }
 
 function CheckPanel() {
-  const sheet = use(s => s.sheet), r = use(s => s.report), doc = use(s => s.doc), plan = use(s => s.plan), block = use(s => s.showBlock)
+  const sheet = use(s => s.sheet), r = use(s => s.report), doc = use(s => s.doc), plan = use(s => s.plan), block = use(s => s.showBlock), { patches, hinges, stray } = plan.layers
   if (!doc.segs.length) return null
-  const issues: { text: string; bad: boolean; go?: () => void; fix?: [string, () => void] }[] = [], t = doc.board
+  const issues: { text: string; bad: boolean; go?: () => void; fix?: [string, () => void] }[] = []
+  const name = (i: Item) => (i.patch >= 0 ? `the ${patches[i.patch].material.name.toLowerCase()}` : sheet.faces[i.face].name ?? 'a panel'), show = (a: Item, b?: Item) => () => (a.patch >= 0 ? selectPatch(patches[a.patch]) : set({ face: a.face, hover: b && b.patch < 0 ? b.face : -1, sel: new Set() })), cap = (t: string) => t[0].toUpperCase() + t.slice(1)
+  const idle = sheet.idle.filter(s => !hinges.some(h => h.seg.id === s.id))
   if (sheet.loose.length) issues.push({ text: `${sheet.loose.length} cut end${sheet.loose.length > 1 ? 's' : ''} not joined to anything`, bad: !sheet.faces.length, fix: ['Close gaps', () => run('close-gaps')] })
   if (!sheet.faces.length) issues.push({ text: 'No closed panel yet, so there is nothing to fold', bad: true })
-  if (sheet.idle.length) issues.push({ text: `${sheet.idle.length} fold line${sheet.idle.length > 1 ? 's do' : ' does'} not run edge to edge`, bad: true, go: () => set({ sel: new Set(sheet.idle.map(s => s.id)) }) })
+  if (idle.length) issues.push({ text: `${idle.length} fold line${idle.length > 1 ? 's do' : ' does'} not run edge to edge`, bad: true, go: () => set({ sel: new Set(idle.map(s => s.id)) }) })
+  for (const t of stray) issues.push({ text: t, bad: true })
   for (const m of r.misfits) issues.push({ text: `Panels miss each other by ${m.gap.toFixed(1)} mm at this fold`, bad: true, go: () => set({ sel: new Set([sheet.hinges[m.hinge].seg.id]) }) })
-  if (block && r.blockHits.length) issues.push({ text: `The block runs into ${r.blockHits.length} panel${r.blockHits.length > 1 ? 's' : ''}`, bad: true, go: () => set({ face: r.blockHits[0] }) })
-  for (const c of r.clashes.slice(0, 8)) issues.push(c.depth <= t * 1.1
-    ? { text: `Two panels share one plane. Move a fold by ${fix(t)} mm so they stack`, bad: false, go: () => set({ face: c.a, hover: c.b }) }
-    : { text: `Two panels cut through each other by ${c.depth.toFixed(1)} mm`, bad: true, go: () => set({ face: c.a, hover: c.b }) })
+  if (block && r.blockHits.length) issues.push({ text: `The block runs into ${r.blockHits.length === 1 ? name(r.blockHits[0]) : `${r.blockHits.length} things`}`, bad: true, go: show(r.blockHits[0]) })
+  for (const p of r.stiff) issues.push({ text: `${cap(name({ face: -1, patch: p }))} is ${fix(patches[p].t)} mm thick and lies across a fold. Split it at the fold`, bad: true, go: show({ face: -1, patch: p }) })
+  for (const c of r.clashes.slice(0, 8)) issues.push(c.depth <= c.t * 1.1
+    ? { text: `${cap(name(c.a))} and ${name(c.b)} share one plane. Move a fold by ${fix(c.t)} mm so they stack`, bad: false, go: show(c.a, c.b) }
+    : { text: `${cap(name(c.a))} and ${name(c.b)} cut through each other by ${c.depth.toFixed(1)} mm`, bad: true, go: show(c.a, c.b) })
   if (r.clashes.length > 8) issues.push({ text: `${r.clashes.length - 8} more overlaps`, bad: false })
+  sheet.parts.forEach((p, i) => {
+    if (p.grain === undefined) return
+    const a = (p.grain * Math.PI) / 180, bad = plan.joints.filter(j => j.hinge >= 0 && j.angle && sheet.faces[j.parent].part === i && !j.method).filter(j => { const c = Math.abs(((j.v[0] - j.u[0]) * Math.cos(a) + (j.v[1] - j.u[1]) * Math.sin(a)) / dist(j.u, j.v)); return p.material.flute ? c > 0.97 : c < 0.25 && p.t >= 0.6 })
+    if (bad.length) issues.push({ text: p.material.flute ? `${bad.length} fold${bad.length > 1 ? 's run' : ' runs'} along the flutes, where creases tend to wander` : `${bad.length} fold${bad.length > 1 ? 's run' : ' runs'} across the grain, where thick board may crack`, bad: false, go: () => set({ sel: new Set(bad.map(j => sheet.hinges[j.hinge].seg.id)), face: -1 }) })
+  })
   return <Section title="Check">
     {sheet.parts.length > 0 && <>
-      {block && <table className="fit"><caption>Space around the block</caption><tbody>{[0, 2, 4].map(i => <tr key={i}>{[i, i + 1].map(j => { const v = r.clearance[SIDES[j]]; return [<th key={j}>{SIDES[j]}</th>, <td key={`${j}v`} className={v !== null && v < -0.01 ? 'bad' : ''}>{v === null ? 'open' : `${v.toFixed(1)} mm`}</td>] })}</tr>)}</tbody></table>}
+      {block && <table className="fit"><thead><tr><th>Side</th><th>Space</th><th>Wall</th></tr></thead><tbody>{SIDES.map(side => { const v = r.clearance[side], w = r.wall[side]; return <tr key={side}><th>{side}</th><td className={v !== null && v < -0.01 ? 'bad' : ''}>{v === null ? 'open' : `${v.toFixed(1)} mm`}</td><td>{w.t ? `${w.layers} layer${w.layers === 1 ? '' : 's'}, ${fix(w.t)}` : 'none'}</td></tr> })}</tbody></table>}
       <p className="hint">Outside {r.size.map(v => (Math.round(v * 100) / 100).toFixed(1)).join(' × ')} mm. {sheet.faces.filter(f => f.part >= 0).length} panels, {plan.joints.filter(j => j.angle).length} folds.</p>
     </>}
     {issues.map((i, k) => <div key={k} className={`issue ${i.bad ? 'bad' : ''}`}>{i.go ? <button className="link" onClick={i.go}>{i.text}</button> : <span>{i.text}</span>}{i.fix && <button onClick={i.fix[1]}>{i.fix[0]}</button>}</div>)}
@@ -125,27 +199,28 @@ function CheckPanel() {
 
 const TOOLS: [Tool, string, string, string][] = [
   ['select', 'Select', 'V', 'M5 3l12 9-5.5 1L9 18.500z'], ['stretch', 'Stretch points', 'S', 'M3 6h6v10H3zM12 11h7m-3-3 3 3-3 3'], ['line', 'Line', 'L', 'M4 18 18 4'], ['rect', 'Rectangle', 'R', 'M4 6h14v10H4z'], ['circle', 'Circle', 'C', 'M11 4a7 7 0 1 0 .01 0z'],
+  ['place', 'Add or take away', 'A', 'M11 4v14M4 11h14'],
   ['measure', 'Measure', 'M', 'M2 14 14 2l6 6L8 20zM6 10l2 2m1-5 3 3m0-6 2 2'], ['base', 'Mark the base panel', 'B', 'M3 17h16M6 13V6h10v7z'], ['glue', 'Mark a glue flap', 'G', 'M4 5h14v12H4zM4 11l6-6M4 17 16 5M10 17l8-8'],
 ]
 
 function Stage3D() {
   const host = useRef<HTMLDivElement>(null), t = use(s => s.t), playing = use(s => s.playing), plan = use(s => s.plan), parts = use(s => s.sheet.parts.length), colour = use(s => s.colour), xray = use(s => s.xray), block = use(s => s.showBlock)
   useEffect(() => {
-    const off = stage.mount(host.current!); stage.update(get()); stage.onPick = (f, h) => { const s = get(); if (h) { if (f !== s.hover) set({ hover: f }) } else set({ face: f, sel: new Set() }) }
+    const off = stage.mount(host.current!); stage.update(get()); stage.onPick = (on, h) => { const s = get(), f = on?.face ?? -1; if (h) { if (f !== s.hover) set({ hover: f }) } else if (on && on.patch >= 0) selectPatch(s.plan.layers.patches[on.patch]); else set({ face: f, sel: new Set(), nodes: [], ...(s.tool === 'place' && { tool: 'select' }) }) }
     const un = subscribe(() => stage.update(get()))
     return () => { un(); off() }
   }, [])
   useEffect(() => {
     if (!playing) return
-    const dir = get().t >= 0.999 ? -1 : 1, rate = 1 / (900 * Math.max(1, get().plan.stages))
+    const end = get().plan.stages.length, dir = get().t >= end - 0.001 ? -1 : 1
     let last = performance.now(), id = requestAnimationFrame(function tick(now) {
-      const t = Math.min(1, Math.max(0, get().t + dir * (now - last) * rate)); last = now
-      set({ t, playing: t > 0 && t < 1 }); if (t > 0 && t < 1) id = requestAnimationFrame(tick)
+      const end = get().plan.stages.length, t = Math.min(end, Math.max(0, get().t + (dir * (now - last)) / 900)); last = now
+      set({ t, playing: t > 0 && t < end }); if (t > 0 && t < end) id = requestAnimationFrame(tick)
     })
     return () => cancelAnimationFrame(id)
   }, [playing])
   const views: [string, [number, number, number]][] = [['Corner', [0.5, -0.8, 0.65]], ['Top', [0, -0.001, 1]], ['Front', [0, -1, 0.02]], ['Side', [1, 0, 0.02]]]
-  const done = t * plan.stages, name = !plan.stages ? '' : t === 0 ? 'Flat' : t === 1 ? 'Finished' : done <= plan.steps.length ? `Fold ${Math.min(plan.steps.length, Math.floor(done) + 1)} of ${plan.steps.length}` : 'Assembling'
+  const n = plan.stages.length, name = t <= 0 ? 'Flat sheet' : t === plan.packed ? 'Closed' : t >= n ? 'Opened' : plan.stages[Math.min(n - 1, Math.floor(t))].text
   return (
     <div className="stage">
       <div ref={host} className="canvas" data-testid="stage" />
@@ -155,10 +230,10 @@ function Stage3D() {
         <div className="swatches">{(['kraft', 'white', 'grey', 'black'] as Board[]).map(c => <button key={c} className={`${c} ${colour === c ? 'on' : ''}`} title={`${c[0].toUpperCase()}${c.slice(1)} board`} aria-label={`${c} board`} onClick={() => set({ colour: c })} />)}</div>
       </div>
       {!parts && <p className="empty">The folded box appears here once the outline is closed.</p>}
-      {parts > 0 && plan.stages > 0 && <div className="timeline">
-        <button className="play" onClick={() => run('play')} aria-label={playing ? 'Pause' : t >= 1 ? 'Unfold' : 'Fold'} title="Fold or unfold (⌘↩)"><svg width="14" height="14"><path d={playing ? 'M3 1v12M11 1v12' : 'M2 1l11 6-11 6z'} fill="currentColor" stroke="currentColor" strokeWidth={playing ? 3 : 0} /></svg></button>
-        <div className="track"><input type="range" min={0} max={1} step={0.001} value={t} aria-label="Fold position" onChange={e => set({ t: +e.target.value, playing: false })} />{Array.from({ length: plan.stages - 1 }, (_, i) => <i key={i} style={{ left: `calc(7px + (100% - 14px) * ${(i + 1) / plan.stages})` }} />)}</div>
-        <output>{name}</output>
+      {parts > 0 && n > 0 && <div className="timeline">
+        <button className="play" onClick={() => run('play')} aria-label={playing ? 'Pause' : t >= n ? 'Unfold' : 'Fold'} title="Fold or unfold (⌘↩)"><svg width="14" height="14"><path d={playing ? 'M3 1v12M11 1v12' : 'M2 1l11 6-11 6z'} fill="currentColor" stroke="currentColor" strokeWidth={playing ? 3 : 0} /></svg></button>
+        <div className="track"><input type="range" min={0} max={n} step={0.001} value={t} aria-label="Fold position" onChange={e => set({ t: +e.target.value, playing: false })} />{plan.stages.slice(0, -1).map((s, i) => <i key={i} title={s.text} className={i + 1 === plan.packed ? 'packed' : ''} style={{ left: `calc(7px + (100% - 14px) * ${(i + 1) / n})` }} />)}</div>
+        <output title={name}>{name}</output>
       </div>}
     </div>
   )

@@ -1,8 +1,10 @@
 import { useEffect, useMemo, useRef, useState, type PointerEvent } from 'react'
 import { foldLabel, markLabel } from '../core/interpret'
-import { crossing, faceAt, project } from '../core/sheet'
-import { STYLE, bounds, dist, foldAngle, isFold, lerp, newId, segPoints, type Doc, type Pt, type Seg } from '../core/types'
-import { commit, get, mapSelected, moveBy, preview, remove, run, set, setKind, stretched, toggleMark, typing, use } from './store'
+import { ITEMS, shape as shapeOf } from '../core/extras'
+import { material } from '../core/materials'
+import { crossing, faceAt, inLoop, project } from '../core/sheet'
+import { STYLE, bounds, dist, foldAngle, isFold, lerp, newId, segPoints, type Doc, type Mark, type Pt, type Seg } from '../core/types'
+import { commit, get, mapSelected, moveBy, place as putDown, preview, remove, run, selectPatch, set, setKind, stretched, toggleMark, typing, use } from './store'
 
 interface View { k: number; x: number; y: number } // screen = (x + k·X, y − k·Y)
 const pathOf = (s: Seg) => (s.c ? `M${s.p}C${s.c[0]} ${s.c[1]} ${s.q}` : `M${s.p}L${s.q}`)
@@ -33,7 +35,7 @@ type Drag = { mode: 'pan' | 'move' | 'marquee' | 'end' | 'draw' | 'stretch'; fro
 
 export function Sheet2D() {
   const doc = use(s => s.doc), sheet = use(s => s.sheet), sel = use(s => s.sel), nodes = use(s => s.nodes), tool = use(s => s.tool), kind = use(s => s.kind)
-  const face = use(s => s.face), hover = use(s => s.hover), fit = use(s => s.fit), report = use(s => s.report), block = use(s => s.showBlock)
+  const face = use(s => s.face), hover = use(s => s.hover), fit = use(s => s.fit), report = use(s => s.report), block = use(s => s.showBlock), layers = use(s => s.plan.layers), placing = use(s => s.placing)
   const host = useRef<HTMLDivElement>(null), drag = useRef<Drag | null>(null), space = useRef(false)
   const [view, setView] = useState<View>({ k: 2, x: 200, y: 400 }), [size, setSize] = useState<Pt>([800, 600])
   const [cursor, setCursor] = useState<{ p: Pt; on: string | null } | null>(null), [start, setStart] = useState<Pt | null>(null), [marquee, setMarquee] = useState<[Pt, Pt] | null>(null), [typed, setTyped] = useState('')
@@ -87,9 +89,10 @@ export function Sheet2D() {
       if (k === 'Escape') { if (start) { setStart(null); setTyped('') } else set({ sel: new Set(), nodes: [], face: -1, tool: 'select' }); setMeasured(null); return }
       if (k === 'Backspace' || k === 'Delete') { return remove() }
       if (k.startsWith('Arrow')) { const d = e.shiftKey ? 10 : e.altKey ? 0.1 : 1; e.preventDefault(); return moveBy(k === 'ArrowLeft' ? -d : k === 'ArrowRight' ? d : 0, k === 'ArrowDown' ? -d : k === 'ArrowUp' ? d : 0) }
-      const t = ({ v: 'select', s: 'stretch', l: 'line', r: 'rect', c: 'circle', b: 'base', g: 'glue', m: 'measure' } as const)[k.toLowerCase()]
+      const t = ({ v: 'select', s: 'stretch', l: 'line', r: 'rect', c: 'circle', b: 'base', g: 'glue', m: 'measure', a: 'place' } as const)[k.toLowerCase()]
       if (t) { setStart(null); setTyped(''); return set({ tool: t, nodes: [] }) }
-      const n = (['cut', 'valley', 'mountain', 'perf'] as const)[+k - 1]
+      if (k.toLowerCase() === 'x' && s.tool === 'place') return set({ placing: { ...s.placing, turned: !s.placing.turned } })
+      const n = (['cut', 'valley', 'mountain', 'perf', 'add', 'peel'] as const)[+k - 1]
       if (n) setKind(n)
     }
     window.addEventListener('keydown', key); window.addEventListener('keyup', key)
@@ -101,6 +104,11 @@ export function Sheet2D() {
   const screen = (e: PointerEvent): Pt => { const r = host.current!.getBoundingClientRect(); return [e.clientX - r.left, e.clientY - r.top] }
   const world = (s: Pt): Pt => [(s[0] - view.x) / view.k, (view.y - s[1]) / view.k]
   const reach = 8 / view.k, drawingTool = tool === 'line' || tool === 'rect' || tool === 'circle' || tool === 'measure'
+  /** Where a palette item lands: whole millimetres, pulled to the middle of the panel it is over. */
+  const spot = (w: Pt): Pt => {
+    const f = faceAt(sheet, w), b = f && bounds(f.loop.map(i => sheet.pts[i])), near = (v: number, mid?: number) => (mid !== undefined && Math.abs(v - mid) < reach ? mid : Math.round(v))
+    return ITEMS.find(i => i.id === placing.id)?.edge ? w : [near(w[0], b?.cx), near(w[1], b?.cy)]
+  }
   const pointer = (e: PointerEvent, skip?: Set<number>, from = start) => { const raw = world(screen(e)), s = snap(raw, doc.segs, reach, skip); return e.shiftKey && from ? { p: s.on === 'end' && dist(ortho(from, s.p), s.p) < 0.01 ? s.p : (ortho(from, raw).map(round3) as Pt), on: null } : s }
 
   const down = (e: PointerEvent) => {
@@ -111,32 +119,40 @@ export function Sheet2D() {
     if (e.button !== 0) return
     if (tool === 'measure') { const p = pointer(e).p; if (start) { setMeasured([start, p]); setStart(null) } else { setStart(p); setMeasured(null) } return }
     if (drawingTool) { const p = pointer(e).p; if (start) place(p); else { setStart(p); drag.current = { ...base, from: p, mode: 'draw' } } return }
+    if (tool === 'place') return putDown(spot(w))
     if (tool === 'base' || tool === 'glue') { const f = faceAt(sheet, w); if (f) toggleMark(tool, f.id, w); return }
     if (tool === 'stretch') { drag.current = { ...base, from: snap(w, doc.segs, reach).p, mode: nodes.length && nodes.some(n => dist([X(n), Y(n)], s) < 12) ? 'stretch' : 'marquee' }; return }
     const t = e.target as Element, id = +(t.closest('[data-id]')?.getAttribute('data-id') ?? 0), end = t.getAttribute('data-end') as 'p' | 'q' | null
     if (end) { drag.current = { ...base, mode: 'end', id: [...sel][0], end }; return }
     if (id) {
       if (e.detail === 2) return selectChain(id)
+      const owner = layers.patches.find(p => p.mark?.id === id)
+      if (owner && !e.shiftKey && !sel.has(id)) { selectPatch(owner); drag.current = { ...base, from: snap(w, doc.segs, reach).p, mode: 'move' }; return }
       const next = e.shiftKey ? new Set(sel.has(id) ? [...sel].filter(i => i !== id) : [...sel, id]) : sel.has(id) ? sel : new Set([id])
       set({ sel: next, face: -1 }); drag.current = { ...base, from: snap(w, doc.segs, reach).p, mode: 'move' }
-    } else drag.current = { ...base, mode: 'marquee' }
+      return
+    }
+    // The topmost add-on or peeled area under the pointer
+    const hit = e.shiftKey ? undefined : [...layers.patches].reverse().find(p => p.faces.length && inLoop(w, p.outer) && !p.holes.some(h => inLoop(w, h)))
+    if (hit) { if (!hit.segs.every(i => sel.has(i))) selectPatch(hit); drag.current = { ...base, from: snap(w, doc.segs, reach).p, mode: 'move' } }
+    else drag.current = { ...base, mode: 'marquee' }
   }
   const move = (e: PointerEvent) => {
     const s = screen(e), w = world(s), d = drag.current
     if (d && dist(s, d.screen) > 3) d.moved = true
-    if (!d) { const c = pointer(e); setCursor(drawingTool ? c : { p: w, on: null }); if (!drawingTool) { const f = faceAt(sheet, w)?.id ?? -1; if (f !== hover) set({ hover: f }) } return }
+    if (!d) { const c = pointer(e); setCursor(drawingTool ? c : tool === 'place' ? { p: spot(w), on: null } : { p: w, on: null }); if (!drawingTool) { const f = faceAt(sheet, w)?.id ?? -1; if (f !== hover) set({ hover: f }) } return }
     if (d.mode === 'pan') return setView({ ...d.view, x: d.view.x + s[0] - d.screen[0], y: d.view.y + s[1] - d.screen[1] })
     if (!d.moved) return
     if (d.mode === 'marquee') return setMarquee([d.from, w])
     if (d.mode === 'draw') return setCursor(pointer(e, undefined, d.from))
-    const own = d.mode === 'end' ? new Set([d.id!]) : d.mode === 'move' ? sel : new Set<number>()
+    const own = d.mode === 'end' ? new Set([d.id!]) : d.mode === 'move' ? get().sel : new Set<number>()
     let to = snap(w, d.doc.segs, reach, own)
     if (e.shiftKey) { const dx = Math.abs(w[0] - d.from[0]), dy = Math.abs(w[1] - d.from[1]); to = { p: dx > dy ? [to.p[0], d.from[1]] : [d.from[0], to.p[1]], on: null } }
     setCursor(to)
     const dx = to.p[0] - d.from[0], dy = to.p[1] - d.from[1]
     d.by = [dx, dy]
     if (d.mode === 'end') preview({ ...d.doc, segs: d.doc.segs.map(g => (g.id === d.id ? { ...g, [d.end!]: to.p } : g)) })
-    if (d.mode === 'move') preview(mapSelected(d.doc, sel, p => [p[0] + dx, p[1] + dy]))
+    if (d.mode === 'move') preview(mapSelected(d.doc, get().sel, p => [p[0] + dx, p[1] + dy]))
     if (d.mode === 'stretch') preview(stretched(d.doc, nodes, dx, dy))
   }
   const up = (e: PointerEvent) => {
@@ -168,13 +184,17 @@ export function Sheet2D() {
 
   const loops = useMemo(() => sheet.faces.map(f => [f.loop, ...f.holes].map(r => 'M' + r.map(i => sheet.pts[i].join(' ')).join('L') + 'Z').join('')), [sheet])
   const lines = useMemo(() => doc.segs.map(s => ({ s, d: pathOf(s) })), [doc.segs])
-  const bad = useMemo(() => new Set(report.clashes.flatMap(c => (c.depth > doc.board * 1.1 ? [c.a, c.b] : [])).concat(block ? report.blockHits : [])), [report, doc.board, block])
+  const bad = useMemo(() => new Set(report.clashes.flatMap(c => (c.depth > c.t * 1.1 ? [c.a, c.b] : [])).concat(block ? report.blockHits : []).filter(i => i.patch < 0).map(i => i.face)), [report, block])
+  const covers = useMemo(() => layers.patches.map(p => [p.outer, ...p.holes].map(r => 'M' + r.map(q => q.join(' ')).join('L') + 'Z').join('')), [layers])
+  const hint = tool === 'place' && cursor ? shapeOf(doc, sheet, placing, cursor.p) : null
   const step = view.k > 6 ? 1 : view.k > 0.8 ? 10 : 100, only = sel.size === 1 ? doc.segs.find(s => sel.has(s.id)) : undefined
   const ghost = start && cursor && tool !== 'measure' ? shape(tool, start, cursor.p, kind) : [], rule = tool === 'measure' ? (start && cursor ? [start, cursor.p] as const : measured) : null
   const px = view.k
 
   /** The hatching already says glue; the word only shows when the flap has room for it. */
   const roomy = (p: Pt) => { const f = faceAt(sheet, p); if (!f) return true; const b = bounds(f.loop.map(i => sheet.pts[i])); return b.w * px > 60 && b.h * px > 34 }
+  const chip = (m: Mark) => ({ base: 'BASE', glue: 'GLUE', tear: 'TEAR', name: m.text ?? '', board: `${m.material ?? 'Board'} ${m.t ?? ''}`, peel: `Peel ${m.t ?? ''}`, add: `${m.material ?? material(doc.material).name}${m.t ? ` ${m.t}` : ''}` })[m.type].trim()
+  const fits = (m: Mark, w: number) => { const p = layers.patches.find(p => p.mark === m); if (!p) return true; const b = bounds(p.outer); return b.w * px > w + 4 && b.h * px > 18 }
   // Slide a tag along its fold until it clears the others
   const tags: { s: Seg; l: string; x: number; y: number }[] = []
   for (const s of doc.segs) {
@@ -190,10 +210,13 @@ export function Sheet2D() {
         <defs>
           <pattern id="grid" width={step * px} height={step * px} patternUnits="userSpaceOnUse" x={view.x} y={view.y}><path d={`M${step * px} 0H0V${step * px}`} className="gridline" /></pattern>
           <pattern id="glue" width="5" height="5" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><rect width="5" height="5" className="glue-bg" /><path d="M0 0V5" className="glue-line" /></pattern>
+          <pattern id="peel" width="2.4" height="2.4" patternUnits="userSpaceOnUse"><path d="M0 1.2H2.4" className="peel-line" /></pattern>
+          <pattern id="tear" width="4" height="4" patternUnits="userSpaceOnUse" patternTransform="rotate(-45)"><rect width="4" height="4" className="tear-bg" /><path d="M0 0V4" className="tear-line" /></pattern>
         </defs>
         <rect width="100%" height="100%" fill="url(#grid)" />
         <g transform={`translate(${view.x} ${view.y}) scale(${px} ${-px})`}>
-          {sheet.faces.map((f, i) => f.part >= 0 && <path key={i} d={loops[i]} fillRule="evenodd" className={`panel ${i === face ? 'on' : i === hover ? 'over' : bad.has(i) ? 'bad' : ''}`} style={f.glue && i !== face && i !== hover ? { fill: 'url(#glue)' } : undefined} />)}
+          {sheet.faces.map((f, i) => f.part >= 0 && <path key={i} d={loops[i]} fillRule="evenodd" className={`panel ${i === face ? 'on' : i === hover ? 'over' : bad.has(i) ? 'bad' : ''}`} style={(f.glue || f.tear) && i !== face && i !== hover ? { fill: f.tear ? 'url(#tear)' : 'url(#glue)' } : undefined} />)}
+          {layers.patches.map((p, i) => <path key={`p${i}`} d={covers[i]} fillRule="evenodd" className="cover" style={{ fill: p.kind === 'peel' ? 'url(#peel)' : p.material.color, fillOpacity: p.kind === 'peel' ? 1 : Math.min(0.75, (p.material.opacity ?? 1) * 0.75) }} />)}
           {lines.map(({ s, d }) => {
             const st = STYLE[s.kind], on = sel.has(s.id)
             return <g key={s.id} data-id={s.id} className="seg">
@@ -202,11 +225,16 @@ export function Sheet2D() {
               <path d={d} className="grab" />
             </g>
           })}
+          {hint && [...hint.segs, ...hint.cut.flat()].map((s, i) => <path key={`h${i}`} d={pathOf(s)} className="ink ghost" stroke={STYLE[s.kind].color} strokeDasharray={STYLE[s.kind].dash.map(v => v * 2).join(' ')} />)}
           {ghost.map((s, i) => <path key={i} d={pathOf(s)} className="ink ghost" stroke={STYLE[kind].color} strokeDasharray={STYLE[kind].dash.map(v => v * 2).join(' ')} />)}
           {rule && <path d={`M${rule[0]}L${rule[1]}`} className="rule" />}
         </g>
         {tags.map(({ s, l, x, y }) => <g key={s.id} transform={`translate(${x} ${y})`} className="tag" data-id={s.id}><rect x={-l.length * 3.2 - 4} y={-7} width={l.length * 6.4 + 8} height={14} rx={7} /><text dy="3.5">{l}</text></g>)}
-        {doc.marks.map(m => { if (m.type === 'glue' && !sel.has(m.id) && !roomy(m.at)) return null; const l = m.type === 'base' ? 'BASE' : 'GLUE'; return <g key={m.id} data-id={m.id} transform={`translate(${X(m.at)} ${Y(m.at)})`} className={`mark ${m.type} ${sel.has(m.id) ? 'on' : ''}`}><title>{markLabel(m)}</title><rect x={-19} y={-8} width={38} height={16} rx={2} /><text dy="3.5">{l}</text></g> })}
+        {doc.marks.map(m => {
+          const l = chip(m), on = sel.has(m.id), w = l.length * 6.2 + 12
+          if (!l || (m.type === 'glue' && !on && !roomy(m.at)) || ((m.type === 'add' || m.type === 'peel') && !fits(m, w))) return null
+          return <g key={m.id} data-id={m.id} transform={`translate(${X(m.at)} ${Y(m.at)})`} className={`mark ${m.type} ${on ? 'on' : ''}`}><title>{markLabel(m)}</title><rect x={-w / 2} y={-8} width={w} height={16} rx={2} /><text dy="3.5">{l}</text></g>
+        })}
         {sheet.loose.map((p, i) => <circle key={i} cx={X(p)} cy={Y(p)} r={6} className="loose" />)}
         {nodes.map((p, i) => <rect key={i} x={X(p) - 4} y={Y(p) - 4} width={8} height={8} className="node on" />)}
         {tool === 'select' && only && (['p', 'q'] as const).map(k => <rect key={k} data-end={k} x={X(only[k]) - 4} y={Y(only[k]) - 4} width={8} height={8} className="node" />)}

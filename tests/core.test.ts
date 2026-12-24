@@ -1,12 +1,15 @@
+import { Vector3 } from 'three'
 import { describe, expect, test } from 'vitest'
-import { inspect, planFold } from '../src/core/fold'
+import { inspect, lift, plan as planOf, pose } from '../src/core/fold'
 import { buildSheet, closeGaps, splitAtCrossings } from '../src/core/sheet'
+import { carry, follows } from '../src/core/carry'
+import { ITEMS, coverPanel, punch, shape } from '../src/core/extras'
 import { TEMPLATES, type Spec } from '../src/core/templates'
-import { dist, emptyDoc, newId, type Doc, type Kind, type Pt } from '../src/core/types'
+import { bounds, dist, emptyDoc, newId, type Doc, type Kind, type Mark, type Pt } from '../src/core/types'
 
 export const line = (kind: Kind, p: Pt, q: Pt, more = {}) => ({ id: newId(), kind, p, q, ...more })
 export const box = (x0: number, y0: number, x1: number, y1: number) => [line('cut', [x0, y0], [x1, y0]), line('cut', [x1, y0], [x1, y1]), line('cut', [x1, y1], [x0, y1]), line('cut', [x0, y1], [x0, y0])]
-const run = (doc: Doc) => { const sheet = buildSheet(doc), plan = planFold(sheet); return { sheet, plan, report: inspect(doc, sheet, plan) } }
+const run = (doc: Doc) => { const sheet = buildSheet(doc), plan = planOf(doc, sheet); return { sheet, plan, report: inspect(doc, sheet, plan) } }
 
 test('two panels fold up to a right angle', () => {
   const doc = { ...emptyDoc(), board: 1, segs: [...box(0, 0, 100, 50), line('valley', [60, 0], [60, 50])] }
@@ -48,6 +51,73 @@ test('the checks catch a block that is too big, walls that collide and rings tha
   expect(run(ring).report.misfits.length).toBeGreaterThan(0)
 })
 
+// ---- Layers. A 60 mm base with one 40 mm wall on the right, 1 mm board, 50 x 30 x 20 block. ----
+const mark = (type: Mark['type'], at: Pt, more: Partial<Mark> = {}): Mark => ({ id: newId(), type, at, ...more })
+const rect = (kind: Kind, x0: number, y0: number, x1: number, y1: number) => box(x0, y0, x1, y1).map(s => ({ ...s, kind }))
+const wall = (more: Partial<Doc> = {}, fold = {}): Doc => ({ ...emptyDoc(), board: 1, block: [50, 30, 20], ...more, segs: [...box(0, 0, 100, 50), line('valley', [60, 0], [60, 50], fold), ...(more.segs ?? [])] })
+
+test('a strip glued on takes up room, stacks, and adds a layer to the wall', () => {
+  const bare = run(wall()).report
+  expect(bare.clearance.right).toBeCloseTo(4.5, 3); expect(bare.wall.right).toEqual({ layers: 1, t: 1 })
+  const one = wall({ segs: rect('add', 62, 5, 98, 45), marks: [mark('add', [80, 25], { t: 2, material: 'Greyboard' })] }), r = run(one).report
+  expect(r.clearance.right).toBeCloseTo(2.5, 3); expect(r.wall.right).toEqual({ layers: 2, t: 3 }); expect(r.clashes).toEqual([])
+  const two = { ...one, segs: [...one.segs, ...rect('add', 65, 10, 95, 40)], marks: [...one.marks, mark('add', [90, 38], { t: 1.5 })] }
+  expect(run(two).report.clearance.right).toBeCloseTo(1, 3)
+  const out = { ...one, marks: [mark('add', [80, 25], { t: 2, side: 'outside' })] }, o = run(out).report
+  expect(o.clearance.right).toBeCloseTo(4.5, 3); expect(o.size[0]).toBeCloseTo(bare.size[0] + 2, 3)
+})
+
+test('an add-on can have a hole, and an unlabelled one uses the same board', () => {
+  const { plan } = run(wall({ segs: [...rect('add', 5, 5, 55, 45), ...rect('add', 20, 20, 40, 30)] }))
+  expect(plan.layers.patches.length).toBe(1)
+  expect(plan.layers.patches[0].area).toBeCloseTo(50 * 40 - 20 * 10, 3); expect(plan.layers.patches[0].t).toBe(1)
+})
+
+test('a pad that is too thick counts against its own side only', () => {
+  const r = run(wall({ segs: rect('add', 62, 10, 98, 40), marks: [mark('add', [80, 25], { t: 7, material: 'Foam' })] })).report
+  expect(r.clearance.right).toBeCloseTo(-2.5, 3); expect(r.clearance.left).toBe(null); expect(r.clearance.top).toBe(null); expect(r.blockHits).toEqual([{ face: expect.any(Number), patch: 0 }])
+})
+
+test('peeling a layer gives room back and thins the wall', () => {
+  const r = run(wall({ segs: rect('peel', 60, 0, 100, 50), marks: [mark('peel', [80, 25], { t: 0.6 })] }))
+  expect(r.report.wall.right.t).toBeCloseTo(0.4, 5)
+  // The fold turns about the middle of the 0.4 mm that is left, so the inner skin sits 0.2 mm inside the fold line
+  expect(r.report.clearance.right).toBeCloseTo(4.8, 3)
+  const later = run(wall({ segs: rect('peel', 65, 5, 95, 45), marks: [mark('peel', [80, 25], { t: 0.6, step: 1 })] })), chip = later.plan.layers.pieces.find(p => p.kind === 'chip')!
+  expect(lift(chip, pose(later.sheet, later.plan, 0), later.plan)).toBe(0); expect(lift(chip, pose(later.sheet, later.plan, 1), later.plan)).toBe(null)
+})
+
+test('tape follows folds, and wraps over an edge on its own fold', () => {
+  // Across the board fold: thin is fine, thick is reported
+  const over = (t: number) => run(wall({ segs: rect('add', 50, 20, 70, 30), marks: [mark('add', [55, 25], { t, material: 'Paper', side: 'outside' })] }))
+  expect(over(0.1).report.stiff).toEqual([]); expect(over(2).report.stiff).toEqual([0])
+  // Hanging 10 mm off the left edge, then folded up there by 90°
+  const seal = run(wall({ segs: [...rect('add', -10, 20, 10, 30), line('valley', [0, 20], [0, 30], { step: 3 })], marks: [mark('add', [5, 25], { t: 0.1, material: 'Clear tape', side: 'outside', step: 2 })] }))
+  expect(seal.plan.stages.map(s => s.text)).toEqual(['Fold 1 panel', 'Stick on Clear tape', 'Fold over Clear tape'])
+  const free = seal.plan.joints.find(j => j.patch === 0)!; expect(free.parent).toBeLessThan(2); expect(free.child).toBe(2)
+  const tip = new Vector3(-10, 25, -0.55).applyMatrix4(pose(seal.sheet, seal.plan, 3).frames[2]!), root = new Vector3(0, 25, -0.55).applyMatrix4(pose(seal.sheet, seal.plan, 3).frames[2]!)
+  expect(tip.z - root.z).toBeCloseTo(10, 3); expect(tip.x - root.x).toBeCloseTo(0, 3)
+  expect(seal.plan.packed).toBe(3)
+})
+
+test('a tear strip leaves last and does not count against the closed pack', () => {
+  const doc = wall({ segs: [line('perf', [80, 0], [80, 50]), line('perf', [90, 0], [90, 50])], marks: [mark('tear', [85, 25]), mark('name', [86, 20], { text: 'Strip' })] }), { sheet, plan, report } = run(doc)
+  expect(plan.stages.map(s => s.text)).toEqual(['Fold 1 panel', 'Tear off Strip']); expect(plan.packed).toBe(1)
+  expect(report.size[2]).toBeCloseTo(40.5, 3)
+  const torn = sheet.faces.find(f => f.tear)!.id, piece = plan.layers.pieces.find(p => p.face === torn)!
+  expect(lift(piece, pose(sheet, plan, 1), plan)).toBeCloseTo(0, 9); expect(lift(piece, pose(sheet, plan, 2), plan)).toBe(null)
+})
+
+test('each part can use its own board', () => {
+  const doc = { ...wall(), segs: [...wall().segs, ...box(150, 0, 190, 50)], marks: [mark('board', [170, 25], { t: 3, material: 'B-flute' })] }
+  expect(run(doc).sheet.parts.map(p => [p.t, p.material.name])).toEqual([[1, 'E-flute'], [3, 'B-flute']])
+})
+
+test('half cuts and V grooves turn on the skin that is left', () => {
+  const inside = (method?: 'halfcut' | 'vgroove') => { const r = run(wall({ board: 2 }, method && { method })).report; return [r.clearance.right, r.size[0]].map(v => +v!.toFixed(2)) }
+  expect(inside()).toEqual([4, 61]); expect(inside('halfcut')).toEqual([5, 62]); expect(inside('vgroove')).toEqual([3, 60])
+})
+
 const specs: Spec[] = [
   { block: [100, 80, 30], board: 1.5, clearance: 1, insert: 10 },
   { block: [60, 60, 12], board: 0.5, clearance: 0.5, insert: 0 },
@@ -69,4 +139,32 @@ describe.each(TEMPLATES)('$name', ({ id, make }) => {
     for (const v of Object.values(report.clearance)) if (v !== null) { expect(v).toBeGreaterThan(-0.01); expect(v).toBeLessThan(spec.clearance * 2 + spec.board + 2) }
     if (['mailer', 'lidbox', 'rte', 'ste'].includes(id)) expect(Object.values(report.clearance)).not.toContain(null)
   })
+})
+
+describe('palette', () => {
+  const start = (): Doc => ({ ...emptyDoc(), board: 1, segs: [...box(0, 0, 100, 50), line('valley', [60, 0], [60, 50])] })
+  const place = (id: string, at: Pt, more = {}) => { const d = start(), s = buildSheet(d), item = ITEMS.find(i => i.id === id)!, r = shape(d, s, { id, w: item.w, h: item.h, turned: false, side: item.add?.side ?? 'inside', ...more }, at); let segs = d.segs; for (const c of r.cut) segs = punch(segs, buildSheet({ ...d, segs }), c); return run({ ...d, segs: [...segs, ...r.segs], marks: r.marks }) }
+  const total = (r: ReturnType<typeof run>) => r.sheet.faces.filter(f => f.part >= 0).reduce((n, f) => n + f.area - f.holes.reduce((m, h) => m + Math.abs(h.reduce((s, i, k) => { const p = r.sheet.pts[i], q = r.sheet.pts[h[(k + 1) % h.length]]; return s + p[0] * q[1] - q[0] * p[1] }, 0) / 2), 0), 0)
+  test('a notch is trimmed out of the outline, a hole across a fold trims the fold', () => {
+    const notch = place('notch', [30, 49]); expect(notch.sheet.loose).toEqual([]); expect(Math.abs(total(notch) - (5000 - Math.PI * 50))).toBeLessThan(1)
+    const hole = place('hole', [60, 25], { w: 20, h: 20 }); expect(hole.sheet.loose).toEqual([]); expect(hole.sheet.idle).toEqual([]); expect(Math.abs(total(hole) - (5000 - Math.PI * 100))).toBeLessThan(2.5); expect(hole.plan.joints.length).toBe(1)
+    const hang = place('hang', [30, 25]); expect(hang.sheet.loose).toEqual([]); expect(total(hang)).toBeCloseTo(4783, -1)
+  })
+  test('a tear strip crosses its panel, a seal wraps the edge', () => {
+    const tear = place('tear', [80, 25]); expect(tear.sheet.faces.filter(f => f.tear).length).toBe(1); expect(tear.plan.packed).toBe(1); expect(tear.plan.stages.length).toBe(2)
+    const seal = place('seal', [3, 25]); expect(seal.plan.layers.stray).toEqual([]); expect(seal.plan.joints.filter(j => j.patch >= 0).length).toBe(1)
+  })
+  test('every item lands without leaving loose ends', () => { for (const i of ITEMS) { const r = place(i.id, i.edge ? [30, 48] : [30, 25], { w: Math.min(i.w, 40) }); expect([i.id, r.sheet.loose.length, r.plan.layers.stray.length]).toEqual([i.id, 0, 0]) } })
+  test('covering a panel keeps the margin', () => { const s = buildSheet(start()), c = coverPanel(s, s.parts[0].base, 'add', 3, {})!; expect(bounds(c.segs.map(x => x.p)).w).toBeCloseTo(54, 3) })
+})
+
+test('pieces added to a template follow it to a new size', () => {
+  const make = TEMPLATES.find(t => t.id === 'mailer')!.make, spec = { block: [100, 80, 30] as [number, number, number], board: 1.5, clearance: 1, insert: 0 }, made = make(spec), s = buildSheet(made), base = s.parts[0].base, b = bounds(s.faces[base].loop.map(i => s.pts[i]))
+  const full = coverPanel(s, base, 'add', 4, { t: 1 })!, small = shape(made, s, { id: 'magnet', w: 10, h: 10, turned: false, side: 'outside' }, [b.x0 + b.w / 4, b.cy])
+  const doc = { ...made, segs: [...made.segs, ...full.segs, ...small.segs], marks: [...made.marks, ...full.marks, ...small.marks] }; expect(follows(doc, made)).toBe(true)
+  doc.segs = doc.segs.map((g, i) => (i === made.segs.findIndex(x => x.step === 6) ? { ...g, angle: 45 } : g)); expect(follows(doc, made)).toBe(true)
+  const out = carry(doc, made, make({ ...spec, block: [150, 80, 30] }))!, r = run(out), c = bounds(r.sheet.faces[r.sheet.parts[0].base].loop.map(i => r.sheet.pts[i])), [p, q] = r.plan.layers.patches
+  expect(r.plan.layers.stray).toEqual([]); expect(bounds(p.outer).w).toBeCloseTo(c.w - 8, 3); expect(bounds(q.outer).w).toBeCloseTo(10, 3); expect(bounds(q.outer).cx).toBeCloseTo(c.x0 + c.w / 4, 3)
+  expect(r.plan.joints.some(j => j.angle === 45)).toBe(true)
+  expect(follows({ ...made, segs: made.segs.map((g, i) => (i ? g : { ...g, p: [1, 1] as Pt })) }, made)).toBe(false)
 })

@@ -1,21 +1,31 @@
-import earcut from 'earcut'
 import { Euler, Matrix4, Quaternion, Vector3 } from 'three'
-import type { Sheet } from './sheet'
-import { bounds, foldAngle, type Doc, type Pt, type V3 } from './types'
+import { buildLayers, type Layers, type Piece } from './layers'
+import { inLoop, type Sheet } from './sheet'
+import { bounds, foldAngle, type Doc, type Method, type Pt, type V3 } from './types'
 
-/** A hinge as walked from the base outwards. */
-export interface Joint { hinge: number; parent: number; child: number; u: Pt; v: Pt; sign: 1 | -1; angle: number; step: number }
+/** A turning line, as walked from the base outwards. Parent on the left of u→v. */
+export interface Joint {
+  hinge: number; patch: number; parent: number; child: number; u: Pt; v: Pt; sign: 1 | -1; angle: number; step: number
+  /** Board around the fold: middle and thickness */
+  mid: number; t: number; method?: Method
+}
+export interface Stage { at: number; text: string }
 export interface Plan {
+  layers: Layers
   joints: Joint[]
   /** Hinges that close a ring of panels; not driven, only checked */
   closing: number[]
-  /** Distinct fold steps, in order */
-  steps: number[]
-  /** Timeline length: fold steps, plus one per extra part to assemble */
-  stages: number
+  /** Everything that happens, in order: folding, sticking, peeling, placing parts, tearing open */
+  stages: Stage[]
+  /** Stage at which each part goes to its place (-1 = already there) */
+  partStage: number[]
+  /** How many stages lead to the closed pack; later ones open it */
+  packed: number
 }
+const TEAR_LAST = 1000
+const list = (names: string[]) => (names.length < 2 ? names.join('') : `${names.slice(0, -1).join(', ')} and ${names.at(-1)}`)
 
-export function planFold(sheet: Sheet): Plan {
+export function planFold(sheet: Sheet, layers: Layers): Plan {
   const joints: Joint[] = [], used = new Set<number>()
   const around = sheet.faces.map(() => [] as number[])
   sheet.hinges.forEach((h, i) => { around[h.a].push(i); around[h.b].push(i) })
@@ -25,94 +35,141 @@ export function planFold(sheet: Sheet): Plan {
       const f = queue.shift()!
       for (const i of around[f]) {
         const h = sheet.hinges[i], child = h.a === f ? h.b : h.a
-        if (used.has(i)) continue
-        if (depth.has(child)) continue
+        if (used.has(i) || depth.has(child)) continue
         depth.set(child, depth.get(f)! + 1); queue.push(child); used.add(i)
-        const [u, v] = h.a === f ? [h.u, h.v] : [h.v, h.u] // parent on the left
-        joints.push({ hinge: i, parent: f, child, u: sheet.pts[u], v: sheet.pts[v], sign: h.seg.kind === 'mountain' ? -1 : 1, angle: foldAngle(h.seg), step: h.seg.step ?? depth.get(child)! })
+        const [u, v] = h.a === f ? [h.u, h.v] : [h.v, h.u]
+        const thick = layers.creases.filter(c => (c.a === f && c.b === child) || (c.b === f && c.a === child)).sort((a, b) => b.z1 - b.z0 - a.z1 + a.z0)[0] ?? { z0: -part.t / 2, z1: part.t / 2 }
+        joints.push({ hinge: i, patch: -1, parent: f, child, u: sheet.pts[u], v: sheet.pts[v], sign: h.seg.kind === 'mountain' ? -1 : 1, angle: foldAngle(h.seg), step: h.seg.step ?? depth.get(child)!, mid: (thick.z0 + thick.z1) / 2, t: Math.max(0, thick.z1 - thick.z0), method: h.seg.method })
       }
     }
   }
   const pair = (i: number) => { const h = sheet.hinges[i]; return h.a < h.b ? `${h.a},${h.b}` : `${h.b},${h.a}` }
   const driven = new Set([...used].map(pair))
   const closing = sheet.hinges.map((_, i) => i).filter(i => sheet.faces[sheet.hinges[i].a].part >= 0 && !driven.has(pair(i)))
-  const steps = [...new Set(joints.filter(j => j.angle).map(j => j.step))].sort((a, b) => a - b)
-  return { joints, closing, steps, stages: steps.length + Math.max(0, sheet.parts.length - 1) }
-}
 
-/** Past 90° the pivot moves to the inside skin, so a 180° fold lies flat on itself instead of inside itself. */
-const pivot = (deg: number, t: number) => (t / 2 + 0.005) * Math.max(0, (deg - 90) / 90)
+  const lastFold = Math.max(0, ...joints.filter(j => j.angle).map(j => j.step))
+  for (const h of layers.hinges) joints.push({ hinge: -1, patch: h.patch, parent: h.parent, child: h.child, u: h.p, v: h.q, sign: h.seg.kind === 'mountain' ? -1 : 1, angle: foldAngle(h.seg), step: h.seg.step ?? (layers.patches[h.patch].step ?? lastFold) + 1, mid: (h.z0 + h.z1) / 2, t: h.z1 - h.z0 })
+
+  const partAt = sheet.parts.map((p, i) => (i ? p.mark?.step ?? lastFold + i / 1000 : -1)), tears = sheet.faces.filter(f => f.tear && f.part >= 0)
+  const moments = new Map<number, { fold: number[]; add: string[]; peel: number; part: number[]; tear: string[]; tuck: string[] }>()
+  const when = (at: number) => { if (!moments.has(at)) moments.set(at, { fold: [], add: [], peel: 0, part: [], tear: [], tuck: [] }); return moments.get(at)! }
+  for (const j of joints) if (j.angle) j.patch < 0 ? when(j.step).fold.push(j.child) : when(j.step).tuck.push(layers.patches[j.patch].material.name)
+  for (const p of layers.patches) if (p.step !== undefined && p.faces.length) p.kind === 'add' ? when(p.step).add.push(`${p.material.name}${sheet.faces[p.faces[0]].name ? ` on ${sheet.faces[p.faces[0]].name}` : ''}`) : when(p.step).peel++
+  partAt.forEach((at, i) => { if (i) when(at).part.push(i) })
+  for (const f of tears) when(f.tear!.step ?? TEAR_LAST).tear.push(f.name ?? 'strip')
+  const order = [...moments.keys()].sort((a, b) => a - b)
+  const say = (names: (string | undefined)[], one: string) => { const known = [...new Set(names.filter((n): n is string => !!n))], rest = names.filter(n => !n).length; return known.length ? list(rest ? [...known, `${rest} more`] : known) : `${rest} ${one}${rest > 1 ? 's' : ''}` }
+  const stages = order.map(at => {
+    const m = moments.get(at)!, text = [
+      m.fold.length && `Fold ${say(m.fold.map(f => sheet.faces[f].name), 'panel')}`, m.add.length && `Stick on ${list([...new Set(m.add)])}`, m.tuck.length && `Fold over ${list([...new Set(m.tuck)])}`,
+      m.peel && `Peel ${m.peel} area${m.peel > 1 ? 's' : ''}`, m.part.length && `Place ${list(m.part.map(i => sheet.faces[sheet.parts[i].base].name ?? `part ${i + 1}`))}`, m.tear.length && `Tear off ${list([...new Set(m.tear)])}`].filter(Boolean).join('. ')
+    return { at, text }
+  })
+  const onlyTears = (at: number) => { const m = moments.get(at)!; return !m.fold.length && !m.add.length && !m.tuck.length && !m.peel && !m.part.length }
+  let packed = order.length
+  while (packed && onlyTears(order[packed - 1])) packed--
+  return { layers, joints, closing, stages, partStage: partAt.map((at, i) => (i ? order.indexOf(at) : -1)), packed }
+}
+export const plan = (doc: Doc, sheet: Sheet) => planFold(sheet, buildLayers(doc, sheet))
+
 const rad = Math.PI / 180
 const ease = (x: number) => { const c = Math.min(1, Math.max(0, x)); return c * c * (3 - 2 * c) }
-
-export interface Pose {
-  /** One matrix per face; sheet coordinates in, world out. The board is centred on z = 0 in sheet space. */
-  faces: (Matrix4 | null)[]
-  /** Current angle in degrees per joint */
-  angles: number[]
+/**
+ * Height of the turning axis. A crease turns about the middle of the board; past 90° it moves to the inside skin, so a
+ * 180° fold lies flat on itself. A half cut turns on the uncut inside skin, a V groove on the outside skin.
+ */
+function pivot(j: Joint, deg: number) {
+  if (j.method === 'halfcut') return j.mid + j.sign * (j.t / 2 + 0.005 * Math.max(0, (deg - 90) / 90))
+  if (j.method === 'vgroove') return j.mid - (j.sign * j.t) / 2
+  return j.mid + j.sign * (j.t / 2 + 0.005) * Math.max(0, (deg - 90) / 90)
 }
 
+export interface Pose {
+  /** One matrix per frame; sheet coordinates in, world out */
+  frames: (Matrix4 | null)[]
+  /** Current angle in degrees per joint */
+  angles: number[]
+  /** 0 = not yet stuck on or peeled off, 1 = done; per patch */
+  done: number[]
+  /** 0 = in place, 1 = torn away; per panel */
+  torn: number[]
+}
 const flatCentre = (sheet: Sheet, face: number) => bounds(sheet.faces[face].loop.map(i => sheet.pts[i]))
 
-/** Pose at time t, 0 = flat sheet, 1 = finished pack. */
-export function pose(sheet: Sheet, plan: Plan, board: number, t: number): Pose {
-  const at = t * plan.stages
-  const local: (Matrix4 | null)[] = sheet.faces.map(() => null)
+/** Pose at `at` stages: 0 = flat sheet, plan.packed = closed pack, plan.stages.length = opened. */
+export function pose(sheet: Sheet, plan: Plan, at: number): Pose {
+  const { joints, layers, stages } = plan, index = new Map(stages.map((s, i) => [s.at, i])), progress = (step: number) => ease(at - index.get(step)!)
+  const local: (Matrix4 | null)[] = Array.from({ length: layers.frames }, () => null), partOf: number[] = sheet.faces.map(f => f.part)
   for (const p of sheet.parts) local[p.base] = new Matrix4()
-  const angles = plan.joints.map(j => {
-    const a = j.angle * ease(at - plan.steps.indexOf(j.step))
-    const o = new Vector3(j.u[0], j.u[1], j.sign * pivot(a, board)), axis = new Vector3(j.v[0] - j.u[0], j.v[1] - j.u[1], 0).normalize()
+  const angles = joints.map(j => {
+    const a = j.angle ? j.angle * progress(j.step) : 0
+    const o = new Vector3(j.u[0], j.u[1], pivot(j, a)), axis = new Vector3(j.v[0] - j.u[0], j.v[1] - j.u[1], 0).normalize()
     const m = new Matrix4().makeTranslation(o).multiply(new Matrix4().makeRotationAxis(axis, -j.sign * a * rad)).multiply(new Matrix4().makeTranslation(o.clone().negate()))
-    local[j.child] = local[j.parent]!.clone().multiply(m)
+    local[j.child] = local[j.parent]!.clone().multiply(m); partOf[j.child] = partOf[j.parent]
     return a
   })
   const first = sheet.parts[0] && flatCentre(sheet, sheet.parts[0].base)
-  const faces = [...local]
-  sheet.parts.forEach((part, i) => {
-    const c = flatCentre(sheet, part.base), pos = new Vector3(...(part.mark?.pos ?? [0, 0, 0])), rot = part.mark?.rot ?? [0, 0, 0]
-    const q = new Quaternion().setFromEuler(new Euler(rot[0] * rad, rot[1] * rad, rot[2] * rad))
-    const home = new Matrix4().makeTranslation(-c.cx, -c.cy, 0)
-    let place: Matrix4
-    if (i === 0) place = new Matrix4().compose(pos, q, new Vector3(1, 1, 1)).multiply(home)
-    else {
-      // Move beside the pack, then slide home along the chosen axis
-      const k = at - plan.steps.length - (i - 1), away = pos.clone(), via = part.mark?.via ?? 'z'
-      const size = bounds(part.faces.flatMap(f => sheet.faces[f].loop.map(v => sheet.pts[v])))
-      away[via] += via === 'z' ? Math.max(40, Math.min(size.w, size.h) * 0.6) : (via === 'x' ? size.w : size.h) + 20
-      const a = ease(k / 0.6), b = ease((k - 0.6) / 0.4)
-      const start = new Vector3(c.cx - first.cx, c.cy - first.cy, 0)
-      const p = start.lerp(away, a).lerp(pos, b)
-      p.z += Math.sin(a * Math.PI) * Math.min(size.w, size.h) * 0.3
-      place = new Matrix4().compose(p, new Quaternion().slerp(q, a), new Vector3(1, 1, 1)).multiply(home)
-    }
-    for (const f of part.faces) if (local[f]) faces[f] = place.clone().multiply(local[f]!)
+  const places = sheet.parts.map((part, i) => {
+    const c = flatCentre(sheet, part.base), pos = new Vector3(...(part.mark?.pos ?? [0, 0, 0])), rot = part.mark?.rot ?? [0, 0, 0], one = new Vector3(1, 1, 1)
+    const q = new Quaternion().setFromEuler(new Euler(rot[0] * rad, rot[1] * rad, rot[2] * rad)), home = new Matrix4().makeTranslation(-c.cx, -c.cy, 0)
+    if (i === 0) return new Matrix4().compose(pos, q, one).multiply(home)
+    // Move beside the pack, then slide home along the chosen axis
+    const k = at - plan.partStage[i], away = pos.clone(), via = part.mark?.via ?? 'z'
+    const size = bounds(part.faces.flatMap(f => sheet.faces[f].loop.map(v => sheet.pts[v])))
+    away[via] += via === 'z' ? Math.max(40, Math.min(size.w, size.h) * 0.6) : (via === 'x' ? size.w : size.h) + 20
+    const a = ease(k / 0.6), b = ease((k - 0.6) / 0.4), p = new Vector3(c.cx - first.cx, c.cy - first.cy, 0).lerp(away, a).lerp(pos, b)
+    p.z += Math.sin(a * Math.PI) * Math.min(size.w, size.h) * 0.3
+    return new Matrix4().compose(p, new Quaternion().slerp(q, a), one).multiply(home)
   })
-  return { faces, angles }
+  return {
+    frames: local.map((m, f) => (m && partOf[f] >= 0 ? places[partOf[f]].clone().multiply(m) : null)), angles,
+    done: layers.patches.map(p => (p.step === undefined || !p.faces.length ? 1 : progress(p.step))),
+    torn: sheet.faces.map(f => (f.tear && f.part >= 0 ? progress(f.tear.step ?? TEAR_LAST) : 0)),
+  }
 }
 
-export interface Fill { pts: Pt[]; tris: number[] }
-export const fillFaces = (sheet: Sheet): Fill[] => sheet.faces.map(f => {
-  const rings = [f.loop, ...f.holes].map(r => r.map(i => sheet.pts[i]))
-  return { pts: rings.flat(), tris: earcut(rings.flat(2), rings.slice(1).map((_, i) => rings.slice(0, i + 1).reduce((n, r) => n + r.length, 0))) }
-})
-
-/** Rounded outside corner of one hinge, as a triangle soup in world space. */
-export function bend(j: Joint, hingeEnds: [Pt, Pt], angle: number, board: number, parent: Matrix4): number[] {
-  if (angle < 0.5) return []
-  const off = pivot(angle, board), r = board / 2 + off, z = j.sign * off, n = Math.ceil(angle / 15), out: number[] = []
-  const axis = new Vector3(j.v[0] - j.u[0], j.v[1] - j.u[1], 0).normalize()
-  const ends = hingeEnds.map(p => new Vector3(p[0], p[1], z))
-  const arc = (i: number) => new Vector3(0, 0, -j.sign * r).applyAxisAngle(axis, -j.sign * angle * rad * (i / n))
-  const push = (...v: Vector3[]) => v.forEach(p => out.push(...p.clone().applyMatrix4(parent).toArray()))
-  for (let i = 0; i < n; i++) {
-    const [a, b] = [arc(i), arc(i + 1)], [u, v] = ends
-    const ua = u.clone().add(a), ub = u.clone().add(b), va = v.clone().add(a), vb = v.clone().add(b)
-    push(ua, va, vb, ua, vb, ub, u, ua, ub, v, vb, va)
+/** How far a piece floats off its panel while it is being stuck on, peeled or torn off. null = not there. */
+export function lift(p: Piece, now: Pose, plan: Plan): number | null {
+  const reach = 45
+  let z = 0
+  if (p.kind !== 'board') {
+    const { side } = plan.layers.patches[p.patch], d = p.kind === 'add' ? 1 - now.done[p.patch] : now.done[p.patch]
+    if (d >= 1) return null
+    z += side * d * reach
   }
+  const torn = p.frame < now.torn.length ? now.torn[p.frame] : 0
+  return torn >= 1 ? null : z - torn * reach
+}
+
+/** Rounded outside corners of the folds, as triangle soups in world space. */
+export function bends(plan: Plan, now: Pose): { patch: number; part: number; frame: number; soup: number[] }[] {
+  const out: { patch: number; part: number; frame: number; soup: number[] }[] = []
+  plan.joints.forEach((j, i) => {
+    const angle = now.angles[i], m = now.frames[j.parent]
+    if (angle < 0.5 || !m || now.torn[j.parent] || now.torn[j.child]) return
+    const z = pivot(j, angle), n = Math.ceil(angle / 15), axis = new Vector3(j.v[0] - j.u[0], j.v[1] - j.u[1], 0).normalize()
+    const sweep = (p: Pt, q: Pt, outer: number, solid: boolean, patch: number) => {
+      const r = j.sign * (z - outer)
+      if (r < 0.01) return
+      const soup: number[] = [], [u, v] = [p, q].map(e => new Vector3(e[0], e[1], z)), arc = (k: number) => new Vector3(0, 0, -j.sign * r).applyAxisAngle(axis, -j.sign * angle * rad * (k / n))
+      const push = (...vs: Vector3[]) => vs.forEach(w => soup.push(...w.clone().applyMatrix4(m).toArray()))
+      for (let k = 0; k < n; k++) {
+        const [a, b] = [arc(k), arc(k + 1)], ua = u.clone().add(a), ub = u.clone().add(b), va = v.clone().add(a), vb = v.clone().add(b)
+        push(ua, va, vb, ua, vb, ub)
+        if (solid) push(u, ua, ub, v, vb, va)
+      }
+      out.push({ patch, part: -1, frame: j.parent, soup })
+    }
+    if (j.patch >= 0) return sweep(j.u, j.v, j.mid - (j.sign * j.t) / 2, false, j.patch)
+    for (const c of plan.layers.creases) if ((c.a === j.parent && c.b === j.child) || (c.b === j.parent && c.a === j.child)) {
+      if (!j.method && c.z1 - c.z0 > 0.01) sweep(c.p, c.q, j.sign > 0 ? c.z0 : c.z1, true, -1) // a half cut gapes open, a V groove closes up
+      for (const s of c.skins) if (plan.layers.patches[s.patch].side === -j.sign && now.done[s.patch] >= 1) sweep(c.p, c.q, j.sign > 0 ? s.z0 : s.z1, false, s.patch)
+    }
+  })
   return out
 }
 
-// ---- Checks on the finished pack ----
+// ---- Checks on the closed pack ----
 
 interface Solid { verts: Vector3[]; normals: Vector3[]; edges: Vector3[] }
 /** How deep two convex solids overlap; <= 0 means apart. */
@@ -135,56 +192,78 @@ const apart = (a: Box, b: Box) => a.lo.x >= b.hi.x || b.lo.x >= a.hi.x || a.lo.y
 
 export const SIDES = ['left', 'right', 'front', 'back', 'bottom', 'top'] as const
 export type Side = (typeof SIDES)[number]
+/** One thing in a clash: a panel, or an add-on when patch >= 0 */
+export interface Item { face: number; patch: number }
 export interface Report {
-  /** Panels occupying the same space. `depth` in mm; about one board thickness means they are simply stacked in one plane. */
-  clashes: { a: number; b: number; depth: number }[]
-  /** Panels the block runs into */
-  blockHits: number[]
+  /** Things occupying the same space. `depth` in mm; no deeper than `t` means they are simply stacked in one plane. */
+  clashes: { a: Item; b: Item; depth: number; t: number }[]
+  /** What the block runs into */
+  blockHits: Item[]
   /** Free space on each side of the block, null when that side is open */
   clearance: Record<Side, number | null>
+  /** Material standing between the block and the outside, typical over that side */
+  wall: Record<Side, { layers: number; t: number }>
   /** Rings of panels whose shared fold does not meet, mm apart */
   misfits: { hinge: number; gap: number }[]
-  /** Outside size of the finished pack */
+  /** Add-ons too thick to follow a fold they cross */
+  stiff: number[]
+  /** Outside size of the closed pack */
   size: V3
 }
 
 export function blockBox(doc: Doc, sheet: Sheet): { centre: Vector3; size: V3 } {
   const p = sheet.parts[0]?.mark?.pos ?? [0, 0, 0]
-  return { centre: new Vector3(p[0] + doc.blockPos[0], p[1] + doc.blockPos[1], p[2] + doc.blockPos[2] + doc.board / 2 + doc.block[2] / 2), size: doc.block }
+  return { centre: new Vector3(p[0] + doc.blockPos[0], p[1] + doc.blockPos[1], p[2] + doc.blockPos[2] + (sheet.parts[0]?.t ?? doc.board) / 2 + doc.block[2] / 2), size: doc.block }
 }
 
 export function inspect(doc: Doc, sheet: Sheet, plan: Plan): Report {
-  const t = doc.board, { faces: mats } = pose(sheet, plan, t, 1), fills = fillFaces(sheet)
-  const solids = fills.map((f, i) => {
-    const m = mats[i]
-    if (!m) return null
-    const n = new Vector3(0, 0, 1).transformDirection(m), list: (Solid & { box: Box })[] = []
-    for (let k = 0; k < f.tris.length; k += 3) {
-      const tri = [0, 1, 2].map(o => f.pts[f.tris[k + o]])
-      const verts = [-t / 2, t / 2].flatMap(z => tri.map(p => new Vector3(p[0], p[1], z).applyMatrix4(m)))
+  const { layers } = plan, { frames: mats } = pose(sheet, plan, plan.packed)
+  const solids = layers.pieces.flatMap(piece => {
+    const m = mats[piece.frame]
+    if (!m || piece.kind === 'chip') return []
+    const n = new Vector3(0, 0, 1).transformDirection(m), tris: (Solid & { box: Box })[] = []
+    for (let k = 0; k < piece.tris.length; k += 3) {
+      const tri = [0, 1, 2].map(o => piece.pts[piece.tris[k + o]])
+      const verts = [piece.z0, piece.z1].flatMap(z => tri.map(p => new Vector3(p[0], p[1], z).applyMatrix4(m)))
       const edges = [0, 1, 2].map(o => verts[(o + 1) % 3].clone().sub(verts[o]).normalize())
-      list.push({ verts, edges: [...edges, n], normals: [n, ...edges.map(e => new Vector3().crossVectors(e, n))], box: extent(verts) })
+      tris.push({ verts, edges: [...edges, n], normals: [n, ...edges.map(e => new Vector3().crossVectors(e, n))], box: extent(verts) })
     }
-    return { list, box: extent(list.flatMap(s => s.verts)) }
+    return tris.length ? [{ piece, tris, t: piece.z1 - piece.z0, n, inv: m.clone().invert(), box: extent(tris.flatMap(s => s.verts)) }] : []
   })
-  const joined = new Set(sheet.hinges.flatMap(h => [`${h.a},${h.b}`, `${h.b},${h.a}`]))
-  const clashes: Report['clashes'] = []
-  for (let a = 0; a < solids.length; a++) for (let b = a + 1; b < solids.length; b++) {
-    const A = solids[a], B = solids[b]
-    if (!A || !B || joined.has(`${a},${b}`) || apart(A.box, B.box)) continue
+
+  const joined = new Set(sheet.hinges.flatMap(h => [`${h.a},${h.b}`, `${h.b},${h.a}`])), mitred = new Set(plan.joints.filter(j => j.method === 'vgroove').flatMap(j => [j.parent, j.child]))
+  const clashes = new Map<string, Report['clashes'][number]>()
+  for (let i = 0; i < solids.length; i++) for (let j = i + 1; j < solids.length; j++) {
+    const A = solids[i], B = solids[j], a = A.piece, b = B.piece
+    if (a.frame === b.frame || (a.patch >= 0 && a.patch === b.patch) || apart(A.box, B.box)) continue
+    if (a.kind === 'board' && b.kind === 'board' && joined.has(`${a.face},${b.face}`)) continue
+    if ((a.kind === 'add' && A.t <= 0.3) || (b.kind === 'add' && B.t <= 0.3)) continue // paper and tape give way
+    // Free flaps of an add-on are meant to lie against the panel next to them
+    if ([a, b].some((p, k) => p.kind === 'add' && p.frame >= sheet.faces.length && layers.patches[p.patch].faces.includes([a, b][1 - k].face))) continue
+    const t = Math.max(A.t, B.t), corner = mitred.has(a.face) && mitred.has(b.face) ? t : t / 2 // walls always share a corner
     let depth = 0
-    for (const p of A.list) if (!apart(p.box, B.box)) for (const q of B.list) if (!apart(p.box, q.box)) depth = Math.max(depth, overlap(p, q))
-    if (depth > t / 2 + 0.05) clashes.push({ a, b, depth }) // corners always share half a board
+    for (const p of A.tris) if (!apart(p.box, B.box)) for (const q of B.tris) if (!apart(p.box, q.box)) depth = Math.max(depth, overlap(p, q))
+    if (depth <= corner + 0.05) continue
+    const item = (p: Piece): Item => ({ face: p.face, patch: p.patch }), key = [a, b].map(p => (p.patch < 0 ? `f${p.face}` : `p${p.patch}`)).sort().join()
+    if (depth > (clashes.get(key)?.depth ?? 0)) clashes.set(key, { a: item(a), b: item(b), depth, t: Math.min(A.t, B.t) })
   }
 
   const { centre, size } = blockBox(doc, sheet), half = new Vector3(...size).multiplyScalar(0.5)
   const axes = [new Vector3(1, 0, 0), new Vector3(0, 1, 0), new Vector3(0, 0, 1)]
   const block: Solid = { verts: [-1, 1].flatMap(x => [-1, 1].flatMap(y => [-1, 1].map(z => new Vector3(x, y, z).multiply(half).add(centre)))), normals: axes, edges: axes }
-  const blockHits = solids.flatMap((s, i) => (s && s.list.some(p => overlap(p, block) > 0.05) ? [i] : []))
-  const clearance = Object.fromEntries(SIDES.map((side, i) => {
+  const hits = new Map<string, Item>(), intruder = new Map<Piece, number>()
+  for (const { piece, tris, box } of solids) if (tris.some(p => overlap(p, block) > 0.05)) {
+    // Something inside the block counts only against the side it would leave by the shortest way
+    const lo = box.lo.clone().sub(centre), hi = box.hi.clone().sub(centre), out = SIDES.map((_, i) => half.getComponent(i >> 1) - (i & 1 ? lo.getComponent(i >> 1) : -hi.getComponent(i >> 1)))
+    intruder.set(piece, out.indexOf(Math.min(...out)))
+    hits.set(`${piece.patch < 0 ? piece.face : ''},${piece.patch}`, { face: piece.face, patch: piece.patch })
+  }
+
+  const clearance = {} as Report['clearance'], wall = {} as Report['wall']
+  SIDES.forEach((side, i) => {
     const ax = i >> 1, dir = i & 1 ? 1 : -1, others = [0, 1, 2].filter(k => k !== ax)
     let best = Infinity
-    for (const s of solids) for (const p of s?.list ?? []) for (const tri of [p.verts.slice(0, 3), p.verts.slice(3)]) {
+    for (const s of solids) if ((intruder.get(s.piece) ?? i) === i) for (const p of s.tris) for (const tri of [p.verts.slice(0, 3), p.verts.slice(3)]) {
       // Clip the panel to the column in front of this side of the block
       let ring = tri.map(v => v.clone().sub(centre))
       for (const k of others) for (const sgn of [1, -1]) {
@@ -193,15 +272,31 @@ export function inspect(doc: Doc, sheet: Sheet, plan: Plan): Report {
       }
       for (const v of ring) { const g = dir * v.getComponent(ax) - half.getComponent(ax); if (g > -half.getComponent(ax)) best = Math.min(best, g) }
     }
-    return [side, best === Infinity ? null : best]
-  })) as Report['clearance']
+    clearance[side] = best === Infinity ? null : best
+    // Count what a straight line from the block to the outside passes through, at 25 spots
+    const spots: { layers: number; t: number }[] = [], ray = new Vector3().setComponent(ax, dir)
+    for (let u = -2; u <= 2; u++) for (let v = -2; v <= 2; v++) {
+      const o = centre.clone(); o.setComponent(others[0], o.getComponent(others[0]) + u * 0.22 * size[others[0]]); o.setComponent(others[1], o.getComponent(others[1]) + v * 0.22 * size[others[1]])
+      const spot = { layers: 0, t: 0 }
+      for (const s of solids) {
+        if (Math.abs(s.n.dot(ray)) < 0.7) continue
+        const p = o.clone().applyMatrix4(s.inv), d = ray.clone().transformDirection(s.inv), k = ((s.piece.z0 + s.piece.z1) / 2 - p.z) / d.z
+        const at: Pt = [p.x + d.x * k, p.y + d.y * k]
+        if (k > 0 && s.piece.rings.every((r, n) => inLoop(at, r.map(e => e.p)) === (n === 0))) { if (s.t > 0.3) spot.layers++; spot.t += s.t }
+      }
+      spots.push(spot)
+    }
+    wall[side] = spots.sort((a, b) => a.t - b.t)[12]
+  })
 
   const misfits = plan.closing.flatMap(i => {
     const h = sheet.hinges[i], A = mats[h.a], B = mats[h.b]
     if (!A || !B) return []
     const gap = Math.max(...[h.u, h.v].map(k => { const p = new Vector3(...sheet.pts[k], 0); return p.clone().applyMatrix4(A).distanceTo(p.applyMatrix4(B)) }))
-    return gap > 1.5 * t + 0.5 ? [{ hinge: i, gap }] : []
+    return gap > 1.5 * sheet.parts[sheet.faces[h.a].part].t + 0.5 ? [{ hinge: i, gap }] : []
   })
-  const all = extent(solids.flatMap(s => (s ? [s.box.lo, s.box.hi] : [])))
-  return { clashes, blockHits, clearance, misfits, size: solids.some(Boolean) ? (all.hi.sub(all.lo).toArray() as V3) : [0, 0, 0] }
+  const bending = new Set(plan.joints.filter(j => j.angle && j.hinge >= 0).flatMap(j => [`${j.parent},${j.child}`, `${j.child},${j.parent}`]))
+  const stiff = [...new Set(layers.creases.filter(c => bending.has(`${c.a},${c.b}`)).flatMap(c => c.skins.map(s => s.patch)))].filter(p => layers.patches[p].t > 0.6)
+  const all = extent(solids.flatMap(s => [s.box.lo, s.box.hi]))
+  return { clashes: [...clashes.values()], blockHits: [...hits.values()], clearance, wall, misfits, stiff, size: solids.length ? (all.hi.sub(all.lo).toArray() as V3) : [0, 0, 0] }
 }

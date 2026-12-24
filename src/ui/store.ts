@@ -1,11 +1,14 @@
 import { useSyncExternalStore } from 'react'
-import { inspect, planFold, type Plan, type Report } from '../core/fold'
+import { carry, follows } from '../core/carry'
+import { ITEMS, coverPanel, punch, shape, type Placing } from '../core/extras'
+import { inspect, plan as planOf, type Plan, type Report } from '../core/fold'
+import { outlines, type Patch } from '../core/layers'
 import type { Raw, Role, StyleRow } from '../core/interpret'
-import { buildSheet, closeGaps, faceAt, splitAtCrossings, type Sheet } from '../core/sheet'
+import { buildSheet, closeGaps, faceAt, inLoop, splitAtCrossings, type Sheet } from '../core/sheet'
 import { TEMPLATES, type Spec } from '../core/templates'
-import { bounds, dist, emptyDoc, isFold, mapSeg, newId, segPoints, type Doc, type Kind, type Mark, type Pt, type Seg } from '../core/types'
+import { bounds, dist, emptyDoc, isBoard, isFold, mapSeg, newId, segPoints, type Doc, type Kind, type Mark, type Pt, type Seg } from '../core/types'
 
-export type Tool = 'select' | 'stretch' | 'line' | 'rect' | 'circle' | 'base' | 'glue' | 'measure'
+export type Tool = 'select' | 'stretch' | 'line' | 'rect' | 'circle' | 'base' | 'glue' | 'measure' | 'place'
 export type Board = 'kraft' | 'white' | 'grey' | 'black'
 export interface State {
   doc: Doc; sheet: Sheet; plan: Plan; report: Report
@@ -16,13 +19,16 @@ export interface State {
   nodes: Pt[]
   face: number; hover: number
   tool: Tool; kind: Kind
+  /** Position on the timeline in stages: 0 = flat, plan.packed = closed */
   t: number; playing: boolean
+  /** What the palette will put down next */
+  placing: Placing
   file: string | null; name: string; dirty: boolean
   /** True while the drawing on disk holds things this app would drop when saving */
   foreign: boolean
   raw: Raw | null; roles: Record<string, Role>; styles: StyleRow[]; notes: string[]
-  /** Set while the drawing is exactly what a template produced */
-  origin: { id: string; spec: Spec } | null
+  /** Set while the board is what a template produced; `made` is its untouched result */
+  origin: { id: string; spec: Spec; made: Doc } | null
   dialog: 'new' | null
   /** The file changed on disk while there were unsaved edits here */
   stale: boolean
@@ -33,9 +39,11 @@ export interface State {
   session: number
 }
 
-const derive = (doc: Doc) => { const sheet = buildSheet(doc), plan = planFold(sheet); return { doc, sheet, plan, report: inspect(doc, sheet, plan) } }
+const derive = (doc: Doc) => { const sheet = buildSheet(doc), plan = planOf(doc, sheet); return { doc, sheet, plan, report: inspect(doc, sheet, plan) } }
+/** A closed pack stays closed when an edit changes the number of stages. */
+const redraw = (doc: Doc) => { const d = derive(doc); return { ...d, t: state.t === state.plan.packed ? d.plan.packed : Math.min(state.t, d.plan.stages.length) } }
 let state: State = {
-  ...derive(emptyDoc()), past: [], future: [], sel: new Set(), nodes: [], face: -1, hover: -1, tool: 'select', kind: 'cut', t: 1, playing: false,
+  ...derive(emptyDoc()), past: [], future: [], sel: new Set(), nodes: [], face: -1, hover: -1, tool: 'select', kind: 'cut', t: 0, placing: { id: 'strip', w: 60, h: 12, turned: false, side: 'inside' }, playing: false,
   file: null, name: 'Untitled box', dirty: false, foreign: false, raw: null, roles: {}, styles: [], notes: [], origin: null, dialog: null, stale: false, toast: null, colour: 'kraft', xray: false, showBlock: true, fit: 0, session: 0,
 }
 const listeners = new Set<() => void>()
@@ -66,16 +74,16 @@ export const lostDraft = (): { doc: Doc; name: string; foreign: boolean } | null
 export const dropDraft = () => { clearTimeout(draftTimer); localStorage.removeItem(DRAFT) }
 
 /** Show a change without recording it; used while dragging. */
-export const preview = (doc: Doc) => set(derive(doc))
+export const preview = (doc: Doc) => set(redraw(doc))
 /** Apply a change as one undo step. `before` is the drawing at the start of a drag. */
 export function commit(doc: Doc, patch: Partial<State> = {}, before = state.doc) {
-  set({ ...derive(doc), past: [...state.past.slice(-199), before], future: [], dirty: true, origin: null, raw: null, styles: [], ...patch })
+  set({ ...redraw(doc), past: [...state.past.slice(-199), before], future: [], dirty: true, origin: state.origin && follows(doc, state.origin.made) ? state.origin : null, raw: null, styles: [], ...patch })
   keepDraft()
 }
 function travel(from: 'past' | 'future', to: 'past' | 'future') {
   const doc = state[from].at(-1)
   if (!doc) return
-  set({ ...derive(doc), [from]: state[from].slice(0, -1), [to]: [...state[to], state.doc], sel: new Set(), nodes: [], face: -1, dirty: true, origin: null, raw: null, styles: [] })
+  set({ ...redraw(doc), [from]: state[from].slice(0, -1), [to]: [...state[to], state.doc], sel: new Set(), nodes: [], face: -1, dirty: true, origin: null, raw: null, styles: [] })
   keepDraft()
 }
 export const undo = () => travel('past', 'future')
@@ -83,22 +91,25 @@ export const redo = () => travel('future', 'past')
 
 /** Start from a different drawing altogether. */
 export function load(doc: Doc, patch: Partial<State> = {}) {
-  set({ ...derive(doc), past: [], future: [], sel: new Set(), nodes: [], face: -1, hover: -1, dirty: false, foreign: false, file: null, raw: null, roles: {}, styles: [], notes: [], origin: null, stale: false, dialog: null, tool: 'select', t: 1, playing: false, fit: state.fit + 1, session: state.session + 1, ...patch })
+  const d = derive(doc)
+  set({ ...d, past: [], future: [], sel: new Set(), nodes: [], face: -1, hover: -1, dirty: false, foreign: false, file: null, raw: null, roles: {}, styles: [], notes: [], origin: null, stale: false, dialog: null, tool: 'select', t: d.plan.packed, playing: false, fit: state.fit + 1, session: state.session + 1, ...patch })
   keepDraft()
 }
 
 export const DEFAULT_SPEC: Spec = { block: [100, 80, 30], board: 1.5, clearance: 1, insert: 0 }
 export function fromTemplate(id: string, spec: Spec, keep = false) {
-  const tpl = TEMPLATES.find(t => t.id === id)!, doc = tpl.make(spec), origin = { id, spec }
-  localStorage.setItem('spec', JSON.stringify(origin))
-  if (keep) commit(doc, { origin, sel: new Set(), face: -1, fit: state.fit + 1 })
-  else { load(doc, { name: tpl.name, origin, dirty: true, showBlock: true }); keepDraft() }
+  const tpl = TEMPLATES.find(t => t.id === id)!, made = tpl.make(spec), origin = { id, spec, made }
+  localStorage.setItem('spec', JSON.stringify({ id, spec }))
+  if (!keep) { load(made, { name: tpl.name, origin, dirty: true, showBlock: true }); return keepDraft() }
+  const kept = state.origin && carry(state.doc, state.origin.made, made)
+  if (state.origin && !kept && state.doc.segs.length + state.doc.marks.length > state.origin.made.segs.length + state.origin.made.marks.length) toast('The new version has different panels, so the pieces you added were left out. Undo brings them back.', true)
+  commit(kept ?? made, { origin, sel: new Set(), face: -1, fit: state.fit + 1 })
 }
 
 export const patchSegs = (ids: Set<number>, f: (s: Seg) => Seg) => commit({ ...state.doc, segs: state.doc.segs.map(s => (ids.has(s.id) ? f(s) : s)) })
 export function setKind(kind: Kind) {
   set({ kind })
-  if (state.doc.segs.some(s => state.sel.has(s.id))) patchSegs(state.sel, s => { const { angle, step, ...rest } = s; return isFold(kind) ? { ...rest, kind, ...(angle !== undefined && { angle }), ...(step !== undefined && { step }) } : { ...rest, kind } })
+  if (state.doc.segs.some(s => state.sel.has(s.id))) patchSegs(state.sel, s => { const { angle, step, method, ...rest } = s; return isFold(kind) ? { ...s, kind } : { ...rest, kind } })
 }
 export function remove() {
   if (!state.sel.size) return
@@ -151,15 +162,68 @@ export function fillet(r: number) {
   commit({ ...state.doc, segs: [...state.doc.segs.map(s => (s.id === c.a.id ? trim(s, p) : s.id === c.b.id ? trim(s, q) : s)), curve] }, { sel: new Set([curve.id]) })
 }
 
-/** Set or clear a BASE / GLUE mark on the panel at a point. */
-export function toggleMark(type: Mark['type'], face: number, at: Pt) {
+/** Set, change or clear (null) the mark of a type on a panel. */
+export function panelMark(type: Mark['type'], face: number, patch: Partial<Mark> | null, at?: Pt) {
+  const { sheet, doc } = state, old = doc.marks.find(m => m.type === type && faceAt(sheet, m.at)?.id === face)
+  if (!patch) return old && commit({ ...doc, marks: doc.marks.filter(m => m !== old) })
+  commit({ ...doc, marks: old ? doc.marks.map(m => (m === old ? { ...m, ...patch } : m)) : [...doc.marks, { id: newId(), type, at: at ?? insideOf(face), ...patch }] })
+}
+/** A spot on a panel, clear of its other marks where possible. */
+export function insideOf(face: number): Pt {
+  const { sheet, plan, doc } = state, b = bounds(sheet.faces[face].loop.map(i => sheet.pts[i])), piece = plan.layers.pieces.find(p => p.kind === 'board' && p.face === face)!
+  const spots: Pt[] = [0.5, 0.35, 0.65, 0.2, 0.8].flatMap(v => [0.5, 0.3, 0.7].map((u): Pt => [b.x0 + b.w * u, b.y0 + b.h * v])), [i, j, k] = piece.tris.map(n => piece.pts[n])
+  return spots.find(p => faceAt(sheet, p)?.id === face && doc.marks.every(m => dist(m.at, p) > 6)) ?? spots.find(p => faceAt(sheet, p)?.id === face) ?? [(i[0] + j[0] + k[0]) / 3, (i[1] + j[1] + k[1]) / 3]
+}
+export function toggleMark(type: 'base' | 'glue', face: number, at: Pt) {
   const { sheet, doc } = state, part = sheet.parts[sheet.faces[face].part]
-  const same = doc.marks.find(m => m.type === type && faceAt(sheet, m.at)?.id === face)
-  if (type === 'glue') return commit({ ...doc, marks: same ? doc.marks.filter(m => m !== same) : [...doc.marks, { id: newId(), type, at }] })
-  if (same) return
+  if (type === 'glue') return panelMark('glue', face, sheet.faces[face].glue ? null : {}, at)
+  if (part.mark && faceAt(sheet, part.mark.at)?.id === face) return
   const old = part.mark // one base per part; its placement carries over
   commit({ ...doc, marks: [...doc.marks.filter(m => m !== old), { ...old, id: newId(), type: 'base', at }] })
 }
+
+// ---- Added and removed areas ----
+
+/** Keep a new label clear of the ones already there, without leaving its outline. */
+function clearLabel(marks: Mark[], segs: Seg[]): Mark[] {
+  const loop = outlines(segs.filter(s => !isBoard(s.kind)))[0]?.loop
+  if (!loop) return marks
+  const b = bounds(loop), free = (p: Pt) => state.doc.marks.every(m => Math.abs(m.at[1] - p[1]) > 5 || Math.abs(m.at[0] - p[0]) > 18)
+  return marks.map(m => { const spots = [0.5, 0.25, 0.75, 0.15, 0.85].flatMap(v => [0.5, 0.25, 0.75].map((u): Pt => [b.x0 + b.w * u, b.y0 + b.h * v])); return free(m.at) ? m : { ...m, at: spots.find(p => inLoop(p, loop) && free(p)) ?? m.at } })
+}
+export function place(at: Pt) {
+  const { doc, sheet, placing, plan } = state, item = ITEMS.find(i => i.id === placing.id)!, r = shape(doc, sheet, placing, at)
+  if (!r.segs.length && !r.cut.length) return toast(item.edge ? 'Click close to a cut edge.' : 'Click on a panel.', true)
+  let segs = doc.segs
+  for (const c of r.cut) segs = punch(segs, buildSheet({ ...doc, segs }), c)
+  // A seal goes on once the box is closed, then folds over the edge
+  const last = plan.stages[plan.packed - 1]?.at ?? 0
+  const marks = item.id === 'seal' ? r.marks.map(m => ({ ...m, step: Math.floor(last) + 1 })) : r.marks, extra = item.id === 'seal' ? r.segs.map(s => (s.kind === 'valley' ? { ...s, step: Math.floor(last) + 2 } : s)) : r.segs
+  commit({ ...doc, segs: [...segs, ...extra], marks: [...doc.marks, ...(item.id === 'seal' ? marks : clearLabel(marks, extra))] }, { sel: new Set(marks.some(m => m.type !== 'tear') ? [...extra, ...marks].map(x => x.id) : []), face: -1 })
+}
+export function cover(face: number, kind: 'add' | 'peel', margin: number, mark: Partial<Mark>) {
+  const c = coverPanel(state.sheet, face, kind, margin, mark)
+  if (!c) return toast('This panel is too small for that.', true)
+  commit({ ...state.doc, segs: [...state.doc.segs, ...c.segs], marks: [...state.doc.marks, ...clearLabel(c.marks, c.segs)] }, { sel: new Set([...c.segs, ...c.marks].map(x => x.id)), face: -1, tool: 'select' })
+}
+/** The add-on or peeled area whose whole outline is selected. */
+export const pickedPatch = (s: State): Patch | undefined => (s.sel.size ? s.plan.layers.patches.find(p => p.segs.every(i => s.sel.has(i)) && [...s.sel].every(i => p.segs.includes(i) || i === p.mark?.id || s.doc.segs.some(g => g.id === i && isFold(g.kind)))) : undefined)
+export const selectPatch = (p: Patch) => set({ sel: new Set([...p.segs, ...(p.mark ? [p.mark.id] : [])]), face: -1 })
+export function editPatch(p: Patch, change: Partial<Mark>) {
+  if (p.mark) return commit({ ...state.doc, marks: state.doc.marks.map(m => (m.id === p.mark!.id ? { ...m, ...change } : m)) })
+  const mark: Mark = { id: newId(), type: p.kind, at: p.at, ...change }
+  commit({ ...state.doc, marks: [...state.doc.marks, mark] }, { sel: new Set([...state.sel, mark.id]) })
+}
+export function resizePatch(p: Patch, w: number, h: number) {
+  const b = bounds(p.outer), f = (q: Pt): Pt => [b.cx + ((q[0] - b.cx) * w) / b.w, b.cy + ((q[1] - b.cy) * h) / b.h]
+  commit(mapSelected(state.doc, state.sel, f))
+}
+/** A parallel copy of the selected straight lines, `d` mm to their left (negative: right). */
+export function offsetCopy(d: number) {
+  const made = state.doc.segs.filter(s => state.sel.has(s.id) && !s.c).map(s => { const l = dist(s.p, s.q), n: Pt = [(-(s.q[1] - s.p[1]) / l) * d, ((s.q[0] - s.p[0]) / l) * d]; return { ...mapSeg(s, p => [p[0] + n[0], p[1] + n[1]]), id: newId() } })
+  if (made.length) commit({ ...state.doc, segs: [...state.doc.segs, ...made] }, { sel: new Set(made.map(s => s.id)) })
+}
+
 /** Change where a part sits in the finished pack. */
 export function placePart(index: number, patch: Partial<Mark>) {
   const part = state.sheet.parts[index], f = state.sheet.faces[part.base]
@@ -176,7 +240,7 @@ export const drawing: Record<string, () => void> = {
   fillet: () => fillet(3),
   'mirror-x': () => transform(c => p => [2 * c[0] - p[0], p[1]]), 'mirror-y': () => transform(c => p => [p[0], 2 * c[1] - p[1]]), rotate: () => transform(c => p => [c[0] - (p[1] - c[1]), c[1] + (p[0] - c[0])]),
   swap: () => patchSegs(target(), s => (isFold(s.kind) ? { ...s, kind: s.kind === 'valley' ? 'mountain' : 'valley' } : s)),
-  'close-gaps': () => { const segs = closeGaps(state.doc.segs), was = state.sheet.loose.length; commit({ ...state.doc, segs }); const now = state.sheet.loose.length; toast(now < was ? `Closed ${was - now} open end${was - now > 1 ? 's' : ''}.` : 'No gaps under 1 mm were found.') },
+  'close-gaps': () => { const own = state.doc.segs.filter(s => isBoard(s.kind)), segs = [...closeGaps(own), ...state.doc.segs.filter(s => !isBoard(s.kind))], was = state.sheet.loose.length; commit({ ...state.doc, segs }); const now = state.sheet.loose.length; toast(now < was ? `Closed ${was - now} open end${was - now > 1 ? 's' : ''}.` : 'No gaps under 1 mm were found.') },
   fit: () => set({ fit: state.fit + 1 }), play: () => set({ playing: !state.playing }), new: () => set({ dialog: 'new' }),
 }
 const TEXT = new Set(['undo', 'redo', 'copy', 'cut', 'paste', 'select-all'])

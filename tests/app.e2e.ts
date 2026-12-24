@@ -51,7 +51,7 @@ test.concurrent('a template follows its numbers and exports 3D', opts, async () 
   await page.locator('aside').getByLabel('Width').first().fill('140'); await page.keyboard.press('Enter')
   expect(await side(page)).toContain('Folds cleanly')
   await shot(page, 'lidbox')
-  await page.getByLabel('Fold position').fill('0.72'); await page.waitForTimeout(200); await shot(page, 'lidbox-open')
+  await page.getByLabel('Fold position').fill('3.6'); await page.waitForTimeout(200); await shot(page, 'lidbox-open')
   for (const kind of ['glb', 'obj', 'stl']) { await answer(join(dir, `box.${kind}`)); await menu(`export-${kind}`); await toast(page, new RegExp(`Exported box.${kind}`)) }
   const glb = readFileSync(join(dir, 'box.glb')); expect(glb.subarray(0, 4).toString()).toBe('glTF')
   const names = (JSON.parse(glb.subarray(20, 20 + glb.readUInt32LE(12)).toString()).nodes as { name: string }[]).map(n => n.name); expect(names).toContain('Block'); expect(names.join()).toMatch(/Part_?.?3/)

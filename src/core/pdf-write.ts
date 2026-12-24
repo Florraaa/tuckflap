@@ -1,5 +1,7 @@
 import { PDFDocument, StandardFonts, degrees, rgb, type PDFFont, type PDFPage, appendBezierCurve, closePath, lineTo, moveTo, popGraphicsState, pushGraphicsState, setDashPattern, setLineWidth, setStrokingRgbColor, stroke } from 'pdf-lib'
 import { blockLabel, boardLabel, foldLabel, markLabel } from './interpret'
+import { outlines } from './layers'
+import { buildSheet, faceAt, inLoop } from './sheet'
 import { STYLE, bounds, dist, isFold, lerp, mapSeg, pt, segPoints, type Doc, type Kind, type Pt, type Seg } from './types'
 
 const rgbOf = (hex: string) => [1, 3, 5].map(i => parseInt(hex.slice(i, i + 2), 16) / 255) as [number, number, number]
@@ -40,8 +42,13 @@ export async function writePdf(doc: Doc, title: string, views: { image: Uint8Arr
   }
   for (const kind of ['perf', 'valley', 'mountain'] as const) for (const s of doc.segs) if (s.kind === kind) drawPath([s], kind)
   for (const c of chains(doc.segs.filter(s => s.kind === 'cut'))) drawPath(c, 'cut')
+  for (const kind of ['add', 'peel'] as const) {
+    const lines = doc.segs.filter(s => s.kind === kind), done = new Set<Seg>()
+    for (const o of outlines(lines)) { o.segs.forEach(s => done.add(s)); for (const c of chains(o.segs)) drawPath(c, kind) }
+    for (const s of lines) if (!done.has(s)) drawPath([s], kind)
+  }
 
-  const placed: { at: Pt; r: number }[] = []
+  const placed: { at: Pt; r: number; w: number }[] = []
   /** Text centred exactly on a point: the reader matches labels by their centre. */
   const label = (s: string, at: Pt, angle: number, size: number) => {
     const w = font.widthOfTextAtSize(s, pt(size)), h = pt(size) * 0.7, c = Math.cos(angle), n = Math.sin(angle), pad = pt(0.5), [x, y] = move(at).map(pt)
@@ -55,9 +62,20 @@ export async function writePdf(doc: Doc, title: string, views: { image: Uint8Arr
     let a = Math.atan2(s.q[1] - s.p[1], s.q[0] - s.p[0]); if (a > Math.PI / 2 + 0.01) a -= Math.PI; if (a <= -Math.PI / 2 + 0.01) a += Math.PI
     const width = font.widthOfTextAtSize(l, 1), size = Math.max(1.2, Math.min(2.4, (dist(s.p, s.q) * 0.8) / width)), r = (width * size) / 2
     const at = [0.5, 0.35, 0.65, 0.2, 0.8].map(t => lerp(s.p, s.q, t)).find(p => placed.every(o => dist(o.at, p) > o.r + r)) ?? lerp(s.p, s.q, 0.5)
-    placed.push({ at, r }); label(l, at, a, size)
+    placed.push({ at, r, w: Math.abs(Math.cos(a)) * r * 2 + 3 }); label(l, at, a, size)
   }
-  for (const m of doc.marks) label(markLabel(m), m.at, 0, 2.6)
+  // Labels on panels: moved aside when they would sit on top of each other, but never off what they describe
+  const sheet = buildSheet(doc), loops = outlines(doc.segs.filter(s => s.kind === 'add' || s.kind === 'peel')).map(o => o.loop).sort((a, b) => a.length && b.length ? bounds(a).w * bounds(a).h - bounds(b).w * bounds(b).h : 0)
+  for (const m of doc.marks) {
+    const l = markLabel(m), patch = m.type === 'add' || m.type === 'peel', home = patch ? loops.find(o => inLoop(m.at, o)) : undefined, face = faceAt(sheet, m.at)
+    const same = (p: Pt) => (patch ? !!home && inLoop(p, home) && loops.find(o => inLoop(p, o)) === home : !!face && faceAt(sheet, p) === face)
+    const box = home ? bounds(home) : face ? bounds(face.loop.map(i => sheet.pts[i])) : { w: 99, h: 99 }, tall = box.h > box.w * 1.5, one = font.widthOfTextAtSize(l, 1)
+    const size = Math.max(1.2, Math.min(2.6, (Math.max(box.w, box.h) * 0.85) / one, Math.min(box.w, box.h) * 0.6)), w = one * size
+    const clear = (p: Pt) => placed.every(o => Math.abs(o.at[1] - p[1]) > (tall ? w / 2 : size) + 1.5 || Math.abs(o.at[0] - p[0]) > ((tall ? size : w) + o.w) / 2 + 2)
+    const steps = [0, 4, -4, 8, -8, 13, -13, 19, -19, 27, -27], spots = steps.flatMap(y => [0, 12, -12, 25, -25].map((x): Pt => [m.at[0] + (tall ? y : x), m.at[1] + (tall ? x : y)]))
+    const at = spots.find(p => same(p) && clear(p)) ?? m.at
+    placed.push({ at, r: w / 2, w: tall ? size : w }); label(l, at, tall ? Math.PI / 2 : 0, size)
+  }
 
   // Overall size
   const x0 = b.x0 + ox, y0 = b.y0 + oy, dim = (s: string, x: number, y: number, turn = false) => { const w = font.widthOfTextAtSize(s, pt(2.6)); page.drawText(s, { x: pt(x) - (turn ? 0 : w / 2), y: pt(y) - (turn ? w / 2 : 0), size: pt(2.6), font, color: INK, rotate: degrees(turn ? 90 : 0) }) }
@@ -70,8 +88,9 @@ export async function writePdf(doc: Doc, title: string, views: { image: Uint8Arr
   text(boardLabel(doc), side, foot - 18, 3); text(blockLabel(doc), side, foot - 23, 3)
   text('Scale 1:1. Drawn from the inside of the box.', side, foot - 30, 2.4)
   bar(side, foot - 36.5, 50, 0.6); bar(side, foot - 37.7, 0.2, 3); bar(side + 50, foot - 37.7, 0.2, 3); text('50 mm: measure this after printing', side + 53, foot - 37.2, 2.2)
-  ;(['cut', 'valley', 'mountain', 'perf'] as const).forEach((k, i) => {
-    const st = STYLE[k], x = 118, y = foot - 10 - i * 6, color = rgb(...rgbOf(st.color)), pattern = st.dash.length ? st.dash : [16, 0]
+  const legend = (['cut', 'valley', 'mountain', 'perf', 'add', 'peel'] as const).filter(k => (k !== 'add' && k !== 'peel') || doc.segs.some(s => s.kind === k))
+  legend.forEach((k, i) => {
+    const st = STYLE[k], x = 118, y = foot - 9 - i * (legend.length > 4 ? 4.4 : 6), color = rgb(...rgbOf(st.color)), pattern = st.dash.length ? st.dash : [16, 0]
     for (let at = 0, j = 0; at < 15.9; at += pattern[j++ % pattern.length]) if (j % 2 === 0) bar(x + at, y + 0.7, Math.min(pattern[j % pattern.length], 16 - at), 0.35, color)
     text(`${st.label}: ${st.hint}`, x + 19, y, 2.4)
   })
