@@ -89,7 +89,7 @@ export const DEFAULT_SPEC: Spec = { block: [100, 80, 30], board: 1.5, clearance:
 export function fromTemplate(id: string, spec: Spec, keep = false) {
   const tpl = TEMPLATES.find(t => t.id === id)!, doc = tpl.make(spec), origin = { id, spec }
   localStorage.setItem('spec', JSON.stringify(origin))
-  if (keep) commit(doc, { origin, sel: new Set(), face: -1 })
+  if (keep) commit(doc, { origin, sel: new Set(), face: -1, fit: state.fit + 1 })
   else { load(doc, { name: tpl.name, origin, dirty: true }); keepDraft() }
 }
 

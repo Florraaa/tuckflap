@@ -19,7 +19,8 @@ function Num({ label, value, onChange, unit = 'mm', min = -Infinity, max = Infin
   return (
     <label className="num"><span>{label}</span>
       <input inputMode="decimal" value={shown} placeholder={placeholder} aria-label={label} onChange={e => setText(e.target.value)} onFocus={e => e.target.select()} onBlur={e => text !== null && apply(e.target.value)}
-        onKeyDown={e => { if (e.key === 'Enter') { apply(e.currentTarget.value); e.currentTarget.select() } if (e.key === 'Escape') { setText(null); e.currentTarget.blur() } if (e.key === 'ArrowUp' || e.key === 'ArrowDown') { e.preventDefault(); apply(String((parseFloat(shown) || 0) + (e.key === 'ArrowUp' ? 1 : -1) * step * (e.shiftKey ? 10 : 1))) } }} />
+        onKeyDown={e => { if (e.key === 'Enter') e.currentTarget.blur() // blur commits, and gives ⌘Z back to the drawing
+          if (e.key === 'Escape') { setText(null); e.currentTarget.blur() } if (e.key === 'ArrowUp' || e.key === 'ArrowDown') { e.preventDefault(); apply(String((parseFloat(shown) || 0) + (e.key === 'ArrowUp' ? 1 : -1) * step * (e.shiftKey ? 10 : 1))) } }} />
       <i>{unit}</i></label>
   )
 }
@@ -80,7 +81,7 @@ function PartsPanel() {
   if (parts.length < 2) return null
   return <Section title="Assembly">{parts.map((p, i) => {
     const pos = p.mark?.pos ?? [0, 0, 0], rot = p.mark?.rot ?? [0, 0, 0], put = (a: V3, j: number, v: number) => a.map((x, k) => (k === j ? v : x)) as V3
-    return <details key={i} open={i > 0}><summary onClick={() => set({ face: p.base })}>Part {i + 1}{i === 0 ? ', stays put' : ''}</summary>
+    return <details key={i}><summary onClick={() => set({ face: p.base })}>Part {i + 1}{i === 0 ? ', stays put' : ''}</summary>
       <div className="row3">{['X', 'Y', 'Z'].map((l, j) => <Num key={l} label={l} value={pos[j]} onChange={v => placePart(i, { pos: put(pos as V3, j, v) })} />)}</div>
       <div className="row3">{['Turn X', 'Turn Y', 'Turn Z'].map((l, j) => <Num key={l} label={l} unit="°" step={90} value={rot[j]} onChange={v => placePart(i, { rot: put(rot as V3, j, v) })} />)}</div>
       {i > 0 && <div className="seg-ctl" role="group" aria-label="Slides in along">{(['z', 'x', 'y'] as const).map(a => <button key={a} className={(p.mark?.via ?? 'z') === a ? 'on' : ''} onClick={() => placePart(i, { via: a })}>{a === 'z' ? 'From above' : `Along ${a.toUpperCase()}`}</button>)}</div>}
@@ -115,7 +116,7 @@ function CheckPanel() {
   return <Section title="Check">
     {sheet.parts.length > 0 && <>
       <table className="fit"><caption>Space around the block</caption><tbody>{[0, 2, 4].map(i => <tr key={i}>{[i, i + 1].map(j => { const v = r.clearance[SIDES[j]]; return [<th key={j}>{SIDES[j]}</th>, <td key={`${j}v`} className={v !== null && v < -0.01 ? 'bad' : ''}>{v === null ? 'open' : `${v.toFixed(1)} mm`}</td>] })}</tr>)}</tbody></table>
-      <p className="hint">Outside {r.size.map(v => v.toFixed(1)).join(' × ')} mm. {sheet.faces.filter(f => f.part >= 0).length} panels, {plan.joints.filter(j => j.angle).length} folds.</p>
+      <p className="hint">Outside {r.size.map(v => (Math.round(v * 100) / 100).toFixed(1)).join(' × ')} mm. {sheet.faces.filter(f => f.part >= 0).length} panels, {plan.joints.filter(j => j.angle).length} folds.</p>
     </>}
     {issues.map((i, k) => <div key={k} className={`issue ${i.bad ? 'bad' : ''}`}>{i.go ? <button className="link" onClick={i.go}>{i.text}</button> : <span>{i.text}</span>}{i.fix && <button onClick={i.fix[1]}>{i.fix[0]}</button>}</div>)}
     {!issues.length && <p className="ok">Folds cleanly, nothing collides</p>}

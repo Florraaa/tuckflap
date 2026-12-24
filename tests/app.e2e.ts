@@ -1,0 +1,99 @@
+// Drives the real app. Needs a build first: npm run test:app does both.
+import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { PDFDocument, rgb } from 'pdf-lib'
+import type { Page } from 'playwright'
+import { expect, test } from 'vitest'
+import { pt } from '../src/core/types'
+// @ts-expect-error plain script
+import { start } from './drive.mjs'
+
+const dir = mkdtempSync(join(tmpdir(), 'composer-e2e-')), opts = { timeout: 40000 }
+const shot = (page: Page, name: string) => page.screenshot({ path: `test-results/${name}.png` })
+const side = (page: Page) => page.locator('aside').innerText()
+const toast = (page: Page, text: RegExp) => page.locator('.toast', { hasText: text }).waitFor({ timeout: 8000 })
+/** Screen position of a sheet coordinate */
+const at = async (page: Page, x: number, y: number) => { const b = (await page.getByTestId('sheet').boundingBox())!, m = (await page.locator('.sheet2d svg > g').first().getAttribute('transform'))!.match(/-?[\d.]+(e-?\d+)?/g)!.map(Number); return [b.x + m[0] + x * m[2], b.y + m[1] - y * m[2]] as const }
+const click = async (page: Page, x: number, y: number) => { const [a, b] = await at(page, x, y); await page.mouse.move(a, b); await page.mouse.click(a, b) }
+
+test.concurrent('draw a box by hand, save, reopen', opts, async () => {
+  const { app, page, errors, menu, answer } = await start()
+  await page.click('text=Blank sheet')
+  await page.keyboard.press('r'); await click(page, 40, 40); await page.mouse.move(...(await at(page, 90, 80))); await page.keyboard.type('120x60'); await page.keyboard.press('Enter')
+  await page.keyboard.press('l'); await page.keyboard.press('2')
+  for (const x of [70, 130]) { await click(page, x, 40); await click(page, x, 100); await page.keyboard.press('Escape') }
+  expect(await side(page)).toContain('3 panels, 2 folds')
+  await page.keyboard.press('v'); await click(page, 70, 60)
+  await page.getByLabel('Fold angle').first().fill('45'); await page.keyboard.press('Enter')
+  await page.locator('.tag', { hasText: '45°' }).waitFor()
+  await menu('undo'); expect(await page.locator('.tag').count()).toBe(0); await menu('redo'); await page.locator('.tag', { hasText: '45°' }).waitFor()
+  // Stretch the right edge out by 20 mm
+  await page.keyboard.press('Escape'); await page.keyboard.press('s')
+  await page.mouse.move(...(await at(page, 150, 30))); await page.mouse.down(); await page.mouse.move(...(await at(page, 170, 110)), { steps: 4 }); await page.mouse.up()
+  await page.getByLabel('Right').fill('20'); await page.keyboard.press('Enter'); await page.click('text=Move points')
+  await page.keyboard.press('Escape'); await page.keyboard.press('b'); await click(page, 100, 70)
+  await shot(page, 'drawn')
+  const file = join(dir, 'drawn.pdf'); await answer(file); await menu('save'); await toast(page, /Saved drawn/)
+  const before = (await side(page)).match(/Outside .*/)![0]
+  expect((await PDFDocument.load(readFileSync(file))).getPageCount()).toBe(2)
+  await menu('open'); await page.locator('text=Lines in this file').waitFor()
+  expect((await side(page)).match(/Outside .*/)![0]).toBe(before)
+  expect(before).toContain('panels, 2 folds')
+  expect(errors).toEqual([]); await app.close()
+})
+
+test.concurrent('a template follows its numbers and exports 3D', opts, async () => {
+  const { app, page, errors, menu, answer } = await start()
+  await page.click('.cards >> text=Base and lid'); await page.getByLabel('Insert margin').fill('12'); await page.keyboard.press('Enter'); await page.click('text=Create box')
+  await page.locator('text=Assembly').waitFor()
+  expect(await side(page)).toContain('Folds cleanly')
+  await page.locator('aside').getByLabel('Width').first().fill('140'); await page.keyboard.press('Enter')
+  expect(await side(page)).toContain('Folds cleanly')
+  await shot(page, 'lidbox')
+  await page.getByLabel('Fold position').fill('0.72'); await page.waitForTimeout(200); await shot(page, 'lidbox-open')
+  for (const kind of ['glb', 'obj', 'stl']) { await answer(join(dir, `box.${kind}`)); await menu(`export-${kind}`); await toast(page, new RegExp(`Exported box.${kind}`)) }
+  const glb = readFileSync(join(dir, 'box.glb')); expect(glb.subarray(0, 4).toString()).toBe('glTF')
+  const names = (JSON.parse(glb.subarray(20, 20 + glb.readUInt32LE(12)).toString()).nodes as { name: string }[]).map(n => n.name); expect(names).toContain('Block'); expect(names.join()).toMatch(/Part_?.?3/)
+  expect(readFileSync(join(dir, 'box.stl')).readUInt32LE(80)).toBeGreaterThan(200)
+  await answer(join(dir, 'lidbox.pdf')); await menu('save'); await toast(page, /Saved/)
+  expect(errors).toEqual([]); await app.close()
+})
+
+test.concurrent('follows changes another app saves, and protects unsaved work', opts, async () => {
+  const draw = async (wall: number, artwork = false) => {
+    const pdf = await PDFDocument.create({ updateMetadata: false }), p = pdf.addPage([600, 600]); pdf.setCreator('Adobe Illustrator')
+    p.drawRectangle({ x: pt(20), y: pt(20), width: pt(80 + wall), height: pt(50), borderWidth: 1, borderColor: rgb(0, 0, 0) })
+    p.drawLine({ start: { x: pt(100), y: pt(20) }, end: { x: pt(100), y: pt(70) }, dashArray: [9, 4], color: rgb(0, 0, 1) })
+    if (artwork) p.drawLine({ start: { x: pt(60), y: pt(20) }, end: { x: pt(60), y: pt(70) }, color: rgb(1, 0, 1) })
+    return pdf.save()
+  }
+  const file = join(dir, 'linked.pdf'); writeFileSync(file, await draw(30))
+  const { app, page, errors, menu, answer, confirm } = await start([file])
+  await page.locator('text=Watching file').waitFor()
+  expect(await side(page)).toMatch(/Outside 80.8 × 50.0 × 30.8/)
+  await page.waitForTimeout(1100); writeFileSync(file, await draw(45, true)); await toast(page, /Reloaded/)
+  expect(await side(page)).toMatch(/Outside 80.8 × 50.0 × 45.8/); expect(await side(page)).toContain('don’t follow the drawing rules')
+  await page.locator('select.unsure').selectOption('mountain')
+  await page.waitForFunction(() => document.querySelector('aside')!.textContent!.includes('3 panels, 2 folds'))
+  await shot(page, 'styles')
+  // Now there are unsaved edits, so an outside change must ask rather than overwrite
+  await page.waitForTimeout(1100); writeFileSync(file, await draw(60)); await page.locator('text=Keep mine').waitFor(); await page.click('text=Keep mine')
+  expect(await side(page)).toContain('3 panels, 2 folds')
+  // Saving over a file from another app asks first; Cancel leaves it alone
+  const disk = readFileSync(file); await confirm(2); await menu('save'); await page.waitForTimeout(400); expect(readFileSync(file).equals(disk)).toBe(true)
+  await confirm(0); await answer(join(dir, 'copy.pdf')); await menu('save'); await toast(page, /Saved copy/); expect(readFileSync(file).equals(disk)).toBe(true)
+  expect(errors).toEqual([]); await app.close()
+})
+
+test.concurrent('reads SVG, rejects nonsense, recovers lost work', opts, async () => {
+  const { app, page, errors, menu, answer } = await start()
+  const svg = join(dir, 'a.svg'); writeFileSync(svg, `<svg xmlns="http://www.w3.org/2000/svg" width="200mm" height="100mm" viewBox="0 0 400 200"><style>.f{fill:none;stroke:#00f;stroke-dasharray:8 4}</style><g transform="translate(20 20)"><rect width="200" height="100" fill="none" stroke="#000"/><path class="f" d="M100 0v100"/></g><text x="110" y="75" font-size="10">30°</text><circle cx="60" cy="60" r="10" fill="none" stroke="black"/><defs><path d="M0 0h999" stroke="red"/></defs></svg>`)
+  await page.click('dialog >> text=Blank sheet')
+  await answer(svg); await menu('open'); await page.locator('.tag', { hasText: '30°' }).waitFor()
+  expect(await side(page)).toContain('2 panels, 1 folds')
+  const bad = join(dir, 'bad.pdf'); writeFileSync(bad, 'not a pdf'); await answer(bad); await menu('open'); await toast(page, /Could not open bad.pdf/)
+  expect(await side(page)).toContain('2 panels, 1 folds')
+  await menu('mirror-x'); await page.waitForTimeout(700); await page.reload(); await page.click('text=Recover'); await page.locator('.tag', { hasText: '30°' }).waitFor()
+  expect(errors).toEqual([]); await app.close()
+})

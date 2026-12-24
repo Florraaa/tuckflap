@@ -102,9 +102,9 @@ select { border: 1px solid var(--rule); border-radius: 4px; background: var(--fi
 .fit th { font-weight: 400; text-align: left; text-transform: capitalize; padding: 2px 0 } .fit td { text-align: right; padding: 2px 0 } .fit td:nth-child(2) { padding-right: 14px } .fit .bad { color: var(--bad); font-weight: 600 }
 .issue { display: flex; gap: 8px; justify-content: space-between; align-items: center; padding-left: 9px; border-left: 3px solid #c0a13a } .issue.bad { border-color: var(--bad) }
 .ok { color: var(--good) }
-.toast { position: fixed; left: 50%; bottom: 26px; transform: translateX(-50%); max-width: 520px; background: var(--ink); color: #fff; padding: 8px 14px; border-radius: 7px; z-index: 5 } .toast.bad { background: var(--bad) }
+.toast { position: fixed; left: 50%; bottom: 68px; transform: translateX(-50%); max-width: 520px; background: var(--ink); color: #fff; padding: 8px 14px; border-radius: 7px; z-index: 5 } .toast.bad { background: var(--bad) }
 
-dialog.new { width: min(980px, 94vw); height: min(640px, 92vh); padding: 0; border: 1px solid #a5acaa; border-radius: 10px; background: var(--panel); color: inherit; overflow: hidden; box-shadow: 0 24px 70px #0004 }
+dialog.new { width: min(980px, 94vw); height: min(690px, 92vh); padding: 0; border: 1px solid #a5acaa; border-radius: 10px; background: var(--panel); color: inherit; overflow: hidden; box-shadow: 0 24px 70px #0004 }
 dialog.new[open] { display: grid; grid-template-columns: 290px 1fr } dialog::backdrop { background: #1c1d1f40 }
 dialog .left { padding: 22px; display: flex; flex-direction: column; gap: 10px; border-right: 1px solid var(--rule); min-height: 0; overflow: auto } dialog .grow { flex: 1 }
 dialog h1 { font-size: 19px; line-height: 1.2; margin: 0; font-weight: 650; letter-spacing: -.01em } dialog p { color: var(--soft) }

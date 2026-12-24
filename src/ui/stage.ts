@@ -19,7 +19,7 @@ class Stage {
   private orbit!: OrbitControls
   private pack = new THREE.Group()
   private floor!: THREE.Mesh
-  private sun = new THREE.DirectionalLight(0xffffff, 2.4)
+  private sun = new THREE.DirectionalLight(0xffffff, 1.9)
   private faces: (THREE.Group | null)[] = []
   private s!: State
   private queued = false
@@ -35,8 +35,8 @@ class Stage {
     host.append(this.gl.domElement)
     this.cam.up.set(0, 0, 1); this.cam.position.set(260, -420, 330)
     this.orbit = new OrbitControls(this.cam, this.gl.domElement); this.orbit.addEventListener('change', () => this.draw())
-    this.scene.add(new THREE.HemisphereLight(0xffffff, 0xb9b4a8, 1.9), this.sun, this.sun.target, this.pack)
-    this.sun.castShadow = true; this.sun.shadow.mapSize.set(2048, 2048); this.sun.shadow.bias = -0.0005; this.sun.shadow.normalBias = 0.3; this.sun.shadow.radius = 5
+    this.scene.add(new THREE.HemisphereLight(0xffffff, 0xd0cbc0, 2.3), this.sun, this.sun.target, this.pack)
+    this.sun.castShadow = true; this.sun.shadow.mapSize.set(2048, 2048); this.sun.shadow.bias = -0.0005; this.sun.shadow.normalBias = 1.2; this.sun.shadow.radius = 5
     this.floor = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), new THREE.ShadowMaterial({ opacity: 0.16 })); this.floor.receiveShadow = true; this.scene.add(this.floor)
     const flat = { roughness: 0.95, metalness: 0, polygonOffset: true, polygonOffsetFactor: 1, polygonOffsetUnits: 1, side: THREE.DoubleSide }
     this.mats = { face: new THREE.MeshStandardMaterial(flat), hot: new THREE.MeshStandardMaterial({ ...flat, color: HOT }), edge: new THREE.MeshStandardMaterial(flat), line: new THREE.LineBasicMaterial(), block: new THREE.MeshStandardMaterial({ color: 0x4d6472, roughness: 0.6 }) }
@@ -65,7 +65,12 @@ class Stage {
       for (const m of [this.mats.face, this.mats.edge]) { m.transparent = s.xray; m.opacity = s.xray ? 0.35 : 1; m.depthWrite = !s.xray; m.needsUpdate = true }
     }
     for (const [i, g] of this.faces.entries()) for (const m of g?.children ?? []) if (m.userData.skin) (m as THREE.Mesh).material = i === s.face || i === s.hover ? this.mats.hot : this.mats.face
+    const follow = old && old.t !== s.t && old.sheet === s.sheet && this.fitted === s.fit, dir = this.cam.position.clone().sub(this.orbit.target), was = follow && this.aim(this.bounds(old.t), dir)
     this.place(s.t)
+    if (was) { // keep the pack framed as it opens and closes, at whatever zoom the user chose
+      const now = this.aim(this.bounds(s.t), dir), arm = dir.multiplyScalar(now.d / was.d)
+      this.orbit.target.add(now.c.sub(was.c)); this.cam.position.copy(this.orbit.target).add(arm); this.orbit.update()
+    }
     if (this.fitted !== s.fit && s.sheet.parts.length) { this.fitted = s.fit; this.frame() }
     this.draw()
   }
@@ -113,16 +118,26 @@ class Stage {
 
   private bounds(t: number) { this.place(t); return new THREE.Box3().setFromObject(this.pack) }
 
-  /** Fit the finished pack in view, keeping the viewing direction. */
+  /** Centre of a box, and the camera distance at which all its corners fit when seen along `dir`. */
+  private aim(b: THREE.Box3, dir: THREE.Vector3, aspect = this.cam.aspect) {
+    const c = b.getCenter(new THREE.Vector3()), z = dir.clone().normalize(), x = new THREE.Vector3(0, 0, 1).cross(z)
+    if (x.lengthSq() < 1e-9) x.set(1, 0, 0)
+    x.normalize()
+    const y = z.clone().cross(x), v = Math.tan((this.cam.fov * Math.PI) / 360)
+    const need = [0, 1, 2, 3, 4, 5, 6, 7].map(i => { const p = new THREE.Vector3(i & 1 ? b.max.x : b.min.x, i & 2 ? b.max.y : b.min.y, i & 4 ? b.max.z : b.min.z).sub(c); return p.dot(z) + Math.max(Math.abs(p.dot(x)) / (v * aspect), Math.abs(p.dot(y)) / v) })
+    return { c, d: Math.max(1, ...need) }
+  }
+
+  /** Fit the pack in view, keeping the viewing direction. */
   frame(dir?: [number, number, number]) {
     if (!this.s?.sheet.parts.length) return
-    const box = this.bounds(1), now = this.bounds(this.s.t), both = box.clone().union(now), flat = this.bounds(0)
+    const box = this.bounds(1), both = this.bounds(this.s.t), flat = this.bounds(0)
     this.place(this.s.t)
-    const c = both.getCenter(new THREE.Vector3()), r = both.getSize(new THREE.Vector3()).length() / 2, view = dir ? new THREE.Vector3(...dir) : this.cam.position.clone().sub(this.orbit.target)
-    const dist = (r * 1.15) / Math.sin((this.cam.fov * Math.PI) / 360) / Math.min(1, this.cam.aspect)
+    if (this.block.visible) both.expandByObject(this.block)
+    const view = dir ? new THREE.Vector3(...dir) : this.cam.position.clone().sub(this.orbit.target), { c, d } = this.aim(both, view), dist = d * 1.18
     this.orbit.target.copy(c); this.cam.position.copy(c).add(view.normalize().multiplyScalar(dist))
     this.cam.near = dist / 100; this.cam.far = dist * 20; this.cam.updateProjectionMatrix(); this.orbit.update()
-    const wide = flat.union(both), size = wide.getSize(new THREE.Vector3()).length(), mid = wide.getCenter(new THREE.Vector3())
+    const wide = flat.union(both).union(box), size = wide.getSize(new THREE.Vector3()).length(), mid = wide.getCenter(new THREE.Vector3())
     this.floor.scale.set(size * 4, size * 4, 1); this.floor.position.set(mid.x, mid.y, box.min.z - 0.05)
     this.sun.target.position.copy(mid); this.sun.position.copy(mid).add(new THREE.Vector3(-0.45, -0.5, 1).multiplyScalar(size))
     const sc = this.sun.shadow.camera; sc.left = sc.bottom = -size * 0.6; sc.right = sc.top = size * 0.6; sc.near = 1; sc.far = size * 3; sc.updateProjectionMatrix()
@@ -140,8 +155,8 @@ class Stage {
     this.gl.setPixelRatio(1); this.gl.setSize(1280, 840, false); this.cam.aspect = 1280 / 840; this.cam.updateProjectionMatrix()
     const dir = new THREE.Vector3(0.5, -0.8, 0.65).normalize()
     const out = at.map((stage, i) => {
-      const box = this.bounds(stage / plan.stages), c = box.getCenter(new THREE.Vector3()), r = box.getSize(new THREE.Vector3()).length() / 2
-      this.cam.position.copy(c).add(dir.clone().multiplyScalar((r * 1.02) / Math.sin((this.cam.fov * Math.PI) / 360))); this.cam.lookAt(c); this.cam.updateMatrixWorld()
+      const { c, d } = this.aim(this.bounds(stage / plan.stages), dir)
+      this.cam.position.copy(c).add(dir.clone().multiplyScalar(d * 1.08)); this.cam.lookAt(c); this.cam.updateMatrixWorld()
       this.gl.render(this.scene, this.cam)
       const bin = atob(this.gl.domElement.toDataURL('image/png').split(',')[1])
       return { image: Uint8Array.from(bin, ch => ch.charCodeAt(0)), caption: i === 0 ? 'Flat sheet' : i === n - 1 ? 'Finished' : `After step ${Math.min(stage, plan.steps.length)} of ${plan.steps.length}` }

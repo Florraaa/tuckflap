@@ -173,6 +173,17 @@ export function Sheet2D() {
   const ghost = start && cursor && tool !== 'measure' ? shape(tool, start, cursor.p, kind) : [], rule = tool === 'measure' ? (start && cursor ? [start, cursor.p] as const : measured) : null
   const px = view.k
 
+  /** The hatching already says glue; the word only shows when the flap has room for it. */
+  const roomy = (p: Pt) => { const f = faceAt(sheet, p); if (!f) return true; const b = bounds(f.loop.map(i => sheet.pts[i])); return b.w * px > 60 && b.h * px > 34 }
+  // Slide a tag along its fold until it clears the others
+  const tags: { s: Seg; l: string; x: number; y: number }[] = []
+  for (const s of doc.segs) {
+    const l = isFold(s.kind) && foldLabel(s)
+    if (!l || dist(s.p, s.q) * px < 22) continue
+    const m = [0.5, 0.35, 0.65, 0.2, 0.8].map(t => lerp(s.p, s.q, t)).find(m => tags.every(o => Math.abs(o.x - X(m)) > (o.l.length + l.length) * 3.2 + 9 || Math.abs(o.y - Y(m)) > 16))
+    if (m) tags.push({ s, l, x: X(m), y: Y(m) })
+  }
+
   return (
     <div ref={host} className={`sheet2d tool-${tool}`} data-testid="sheet" onPointerDown={down} onPointerMove={move} onPointerUp={up} onPointerLeave={() => { if (!drag.current) { setCursor(null); set({ hover: -1 }) } }}>
       <svg width="100%" height="100%">
@@ -194,8 +205,8 @@ export function Sheet2D() {
           {ghost.map((s, i) => <path key={i} d={pathOf(s)} className="ink ghost" stroke={STYLE[kind].color} strokeDasharray={STYLE[kind].dash.map(v => v * 2).join(' ')} />)}
           {rule && <path d={`M${rule[0]}L${rule[1]}`} className="rule" />}
         </g>
-        {doc.segs.map(s => { const l = isFold(s.kind) && foldLabel(s), len = dist(s.p, s.q) * px; if (!l || len < 22) return null; const m = lerp(s.p, s.q, 0.5); return <g key={s.id} transform={`translate(${X(m)} ${Y(m)})`} className="tag" data-id={s.id}><rect x={-l.length * 3.2 - 4} y={-7} width={l.length * 6.4 + 8} height={14} rx={7} /><text dy="3.5">{l}</text></g> })}
-        {doc.marks.map(m => { const l = m.type === 'base' ? 'BASE' : 'GLUE'; return <g key={m.id} data-id={m.id} transform={`translate(${X(m.at)} ${Y(m.at)})`} className={`mark ${m.type} ${sel.has(m.id) ? 'on' : ''}`}><title>{markLabel(m)}</title><rect x={-19} y={-8} width={38} height={16} rx={2} /><text dy="3.5">{l}</text></g> })}
+        {tags.map(({ s, l, x, y }) => <g key={s.id} transform={`translate(${x} ${y})`} className="tag" data-id={s.id}><rect x={-l.length * 3.2 - 4} y={-7} width={l.length * 6.4 + 8} height={14} rx={7} /><text dy="3.5">{l}</text></g>)}
+        {doc.marks.map(m => { if (m.type === 'glue' && !sel.has(m.id) && !roomy(m.at)) return null; const l = m.type === 'base' ? 'BASE' : 'GLUE'; return <g key={m.id} data-id={m.id} transform={`translate(${X(m.at)} ${Y(m.at)})`} className={`mark ${m.type} ${sel.has(m.id) ? 'on' : ''}`}><title>{markLabel(m)}</title><rect x={-19} y={-8} width={38} height={16} rx={2} /><text dy="3.5">{l}</text></g> })}
         {sheet.loose.map((p, i) => <circle key={i} cx={X(p)} cy={Y(p)} r={6} className="loose" />)}
         {nodes.map((p, i) => <rect key={i} x={X(p) - 4} y={Y(p) - 4} width={8} height={8} className="node on" />)}
         {tool === 'select' && only && (['p', 'q'] as const).map(k => <rect key={k} data-end={k} x={X(only[k]) - 4} y={Y(only[k]) - 4} width={8} height={8} className="node" />)}

@@ -47,7 +47,8 @@ export function interpret(raw: Raw, roles: Record<string, Role> = {}): Reading {
     if (!row) { const c = classify(s.color, s.dash, s.layer); styles.set(key, (row = { key, color: s.color, dash: s.dash, layer: s.layer, count: 0, role: roles[key] ?? c.role, unsure: !(key in roles) && c.unsure })) }
     row.count++
     if (row.role === 'ignore') continue
-    for (const p of s.pieces) {
+    for (const piece of s.pieces) {
+      const p = piece.map(v => v.map(n => Math.round(n * 1000) / 1000) as Pt) // PDF readers hand back 32-bit noise
       const q = p[p.length - 1]
       if (dist(p[0], q) < 0.001 && p.length === 2) continue
       let kind = row.role
