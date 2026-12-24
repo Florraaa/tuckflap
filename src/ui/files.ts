@@ -61,17 +61,20 @@ export async function openFile(file: string) {
   } catch (e) { toast(`Could not open ${file.split('/').pop()}: ${message(e)}`, true) }
 }
 
+/** Where the timeline should stand after a re-read. A closed box stays closed even when it has gained or lost folds. */
+const foldedAs = () => { const { t, plan } = get(); return t === plan.packed ? {} : { t } }
+
 let ownWrite = 0
 /** Re-read the open file after another app saved it. Keeps the view and the fold position. */
 export async function reload(tries = 4): Promise<void> {
-  const { file, t, fit, session, doc: seen } = get()
+  const { file, fit, session, doc: seen } = get()
   if (!file) return
   try {
     const { raw, ours } = await parse(file)
     if (get().session !== session) return
     if (get().doc !== seen) return set({ stale: true }) // edited while the file was being read
     const { doc, patch } = understand(raw, { ...remembered(), ...get().roles })
-    load(doc, { ...patch, file, name: base(file), foreign: !ours, t, fit })
+    load(doc, { ...patch, file, name: base(file), foreign: !ours, fit, ...foldedAs() })
     toast('Reloaded from disk.')
   } catch (e) {
     // The other app may still be writing
@@ -87,7 +90,7 @@ export function setRole(key: string, role: Role) {
   const roles = { ...s.roles, [key]: role }
   localStorage.setItem('roles', JSON.stringify({ ...remembered(), [key]: role }))
   const { doc, patch } = understand(s.raw, roles)
-  load(doc, { ...patch, file: s.file, name: s.name, foreign: s.foreign, t: s.t, fit: s.fit, dirty: true })
+  load(doc, { ...patch, file: s.file, name: s.name, foreign: s.foreign, fit: s.fit, dirty: true, ...foldedAs() })
 }
 
 const bytes = () => { const s = get(); return writePdf(s.doc, s.name, stage.snapshots()) }

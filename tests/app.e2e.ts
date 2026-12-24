@@ -176,3 +176,12 @@ test.concurrent('undo gives the template back', opts, async () => {
   await width.fill('120'); await page.keyboard.press('Enter'); await page.waitForTimeout(100); expect(await side(page)).toContain('The box follows these numbers')
   expect(errors).toEqual([]); await app.close()
 })
+
+test.concurrent('a closed box stays closed when its file gains folds', opts, async () => {
+  const { app, page, errors, menu, answer } = await start(), slider = page.getByLabel('Fold position')
+  await page.click('dialog >> text=Blank sheet')
+  const draw = (folds: number) => writeFileSync(file, `<svg xmlns="http://www.w3.org/2000/svg" width="300mm" height="100mm" viewBox="0 0 300 100"><g fill="none"><rect width="200" height="50" x="10" y="10" stroke="#000"/>${Array.from({ length: folds }, (_, i) => `<path d="M${160 - i * 30} 10v50" stroke="#00f" stroke-dasharray="3 1.5"/>`).join('')}</g></svg>`)
+  const file = join(dir, 'grows.svg'); draw(1); await answer(file); await menu('open'); await page.locator('text=Watching file').waitFor()
+  await page.waitForTimeout(1100); draw(3); await toast(page, /Reloaded/); expect(await slider.getAttribute('max')).toBe('3'); expect(await slider.inputValue()).toBe('3')
+  expect(errors).toEqual([]); await app.close()
+})

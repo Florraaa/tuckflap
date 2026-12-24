@@ -103,7 +103,7 @@ export const redo = () => travel('future', 'past')
 /** Start from a different drawing altogether. */
 export function load(doc: Doc, patch: Partial<State> = {}) {
   const d = derive(doc)
-  set({ ...d, past: [], future: [], sel: new Set(), nodes: [], face: -1, hover: -1, dirty: false, foreign: false, file: null, raw: null, roles: {}, styles: [], notes: [], origin: null, stale: false, dialog: null, tool: 'select', t: d.plan.packed, playing: false, fit: state.fit + 1, session: state.session + 1, ...patch })
+  set({ ...d, past: [], future: [], sel: new Set(), nodes: [], face: -1, hover: -1, dirty: false, foreign: false, file: null, raw: null, roles: {}, styles: [], notes: [], origin: null, stale: false, dialog: null, tool: 'select', playing: false, fit: state.fit + 1, session: state.session + 1, ...patch, t: Math.min(patch.t ?? d.plan.packed, d.plan.stages.length) })
   keepDraft()
 }
 
