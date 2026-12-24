@@ -138,3 +138,19 @@ test.concurrent('reinforce, seal, peel and tear a mailer, then resize, cut and r
   await page.click('text=Export'); await page.locator('#exports').waitFor(); await shot(page, 'menu')
   expect(errors).toEqual([]); await app.close()
 })
+
+test.concurrent('the fold plays every time it is asked to, and carries on the way it was going', opts, async () => {
+  const { app, page, errors } = await start()
+  await page.click('text=Create box'); await page.waitForTimeout(300)
+  const r = await page.evaluate(async () => {
+    const slider = () => document.querySelector<HTMLInputElement>('[aria-label="Fold position"]')!, play = () => document.querySelector<HTMLButtonElement>('.play')!, wait = (ms: number) => new Promise(r => setTimeout(r, ms))
+    const put = (v: number) => { Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(slider(), v); slider().dispatchEvent(new Event('input', { bubbles: true })) }
+    let dead = 0
+    // Presses land at any moment within a frame, so the frame's own timestamp is often older than the press
+    for (let i = 0; i < 24; i++) { const from = i % 2 ? 6 : 0; put(from); await wait(20 + i * 0.7); play().click(); await wait(90); if (+slider().value === from) dead++; play().click() }
+    put(6); play().click(); await wait(300); play().click(); await wait(50); const paused = +slider().value; play().click(); await wait(300); play().click()
+    return { dead, paused, later: +slider().value }
+  })
+  expect(r.dead).toBe(0); expect(r.paused).toBeLessThan(6); expect(r.later).toBeLessThan(r.paused)
+  expect(errors).toEqual([]); await app.close()
+})

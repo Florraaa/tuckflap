@@ -224,12 +224,15 @@ function Stage3D() {
     const un = subscribe(() => stage.update(get()))
     return () => { un(); off() }
   }, [])
+  const way = useRef(1)
   useEffect(() => {
     if (!playing) return
-    const end = get().plan.stages.length, dir = get().t >= end - 0.001 ? -1 : 1
-    let last = performance.now(), id = requestAnimationFrame(function tick(now) {
-      const end = get().plan.stages.length, t = Math.min(end, Math.max(0, get().t + (dir * (now - last)) / 900)); last = now
-      set({ t, playing: t > 0 && t < end }); if (t > 0 && t < end) id = requestAnimationFrame(tick)
+    const from = get().t
+    way.current = from >= get().plan.stages.length ? -1 : from <= 0 ? 1 : way.current // a paused run carries on the way it was going
+    // The first frame only sets the clock: its timestamp is often older than performance.now(), which would count as arrived
+    let last = 0, id = requestAnimationFrame(function tick(now) {
+      const end = get().plan.stages.length, t = Math.min(end, Math.max(0, get().t + (way.current * (last ? now - last : 0)) / 900)), on = way.current > 0 ? t < end : t > 0; last = now
+      set({ t, playing: on }); if (on) id = requestAnimationFrame(tick)
     })
     return () => cancelAnimationFrame(id)
   }, [playing])
@@ -246,7 +249,7 @@ function Stage3D() {
       {!parts && <p className="empty">The folded box appears here once the outline is closed.</p>}
       {parts > 0 && n > 0 && <div className="timeline">
         <button className="play" onClick={() => run('play')} aria-label={playing ? 'Pause' : t >= n ? 'Unfold' : 'Fold'} title="Fold or unfold (⌘↩)"><svg width="14" height="14"><path d={playing ? 'M3 1v12M11 1v12' : 'M2 1l11 6-11 6z'} fill="currentColor" stroke="currentColor" strokeWidth={playing ? 3 : 0} /></svg></button>
-        <div className="track"><input type="range" min={0} max={n} step={0.001} value={t} aria-label="Fold position" onChange={e => set({ t: +e.target.value, playing: false })} />{plan.stages.slice(0, -1).map((s, i) => <i key={i} title={s.text} className={i + 1 === plan.packed ? 'packed' : ''} style={{ left: `calc(7px + (100% - 14px) * ${(i + 1) / n})` }} />)}</div>
+        <div className="track"><input type="range" min={0} max={n} step={0.001} value={t} aria-label="Fold position" onChange={e => { way.current = 1; set({ t: +e.target.value, playing: false }) }} />{plan.stages.slice(0, -1).map((s, i) => <i key={i} title={s.text} className={i + 1 === plan.packed ? 'packed' : ''} style={{ left: `calc(7px + (100% - 14px) * ${(i + 1) / n})` }} />)}</div>
         <output title={name}>{name}</output>
       </div>}
     </div>
