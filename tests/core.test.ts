@@ -251,3 +251,7 @@ test('an insert always has a rim and never stands taller than the box', () => {
     expect([board, insert, height, report.clashes.length, report.blockHits.length]).toEqual([board, insert, height, bare.clashes.length, bare.blockHits.length])
   }
 })
+
+test('every template gives the block the same room on opposite sides', () => {
+  for (const t of TEMPLATES) for (const board of [0.4, 1.5, 7]) { const c = run(t.make({ ...SPEC, board })).report.clearance; for (const [a, b] of [['left', 'right'], ['front', 'back']] as const) if (c[a] !== null && c[b] !== null) expect([t.id, board, +(c[a]! - c[b]!).toFixed(2) + 0]).toEqual([t.id, board, 0]) }
+})

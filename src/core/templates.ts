@@ -117,7 +117,7 @@ function tuckEnd(s: Spec, reverse: boolean) {
     if (onBase) { lid(0); d.cut([X, end], [X, y(-t)]).cut([x1, y(-t)], [x1, y(t / 2)], [x2, y(t / 2)]) } else { lid(x1); d.cut([x1 + X, end], [x2, end]); d.cut([0, y(-t)], [0, y(t / 2)], [X, y(t / 2)], [X, y(-t)]) }
   }
   d.base([X / 2, P / 2])
-  if (reverse) d.doc.blockPos = [0, 0, t] // the block rests on the tuck that slides in over the base
+  if (reverse) d.doc.blockPos = [0, -t / 4, t] // the block rests on the tuck that slides in over the base, midway between front and back
   return d.doc
 }
 
