@@ -218,3 +218,16 @@ test('a fold with a perforated stretch still folds, and two folds at an angle ar
   const bentTwice = run({ ...emptyDoc(), segs: [...box(0, 0, 100, 100), line('valley', [60, 0], [60, 60]), line('valley', [60, 60], [0, 60])] })
   expect(bentTwice.report.misfits.length).toBe(1)
 })
+
+test('a piece set into a peeled area rests on its floor', () => {
+  for (const flip of [false, true]) {
+    const peel = [...['peel'] as const].flatMap(k => box(30, 20, 70, 50).map(s => ({ ...s, kind: k }))), add = box(40, 25, 60, 45).map(s => ({ ...s, kind: 'add' as const }))
+    const { plan, report } = run({ ...emptyDoc(), block: [80, 50, 10], segs: [...box(0, 0, 100, 70), ...(flip ? [...add, ...peel] : [...peel, ...add])], marks: [mark('peel', [35, 22], { t: 0.6 }), mark('add', [50, 35], { t: 0.6 })] })
+    const p = plan.layers.pieces.find(p => p.kind === 'add')!; expect([+p.z0.toFixed(3), +p.z1.toFixed(3)]).toEqual([0.15, 0.75]); expect(report.blockHits).toEqual([])
+  }
+})
+
+test('a panel torn off before folding is left out of the checks', () => {
+  const doc = (step: number) => ({ ...emptyDoc(), board: 1, segs: [...box(0, 0, 100, 50), line('perf', [80, 0], [80, 50]), line('valley', [60, 0], [60, 50], { step: 2 })], marks: [mark('tear', [90, 25], { step })] })
+  expect(run(doc(1)).report.size[2]).toBeCloseTo(20.5); expect(run(doc(9)).report.size[2]).toBeCloseTo(40.5)
+})

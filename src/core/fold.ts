@@ -224,10 +224,10 @@ export function blockBox(doc: Doc, sheet: Sheet): { centre: Vector3; size: V3 } 
 }
 
 export function inspect(doc: Doc, sheet: Sheet, plan: Plan): Report {
-  const { layers } = plan, { frames: mats } = pose(sheet, plan, plan.packed)
+  const { layers } = plan, now = pose(sheet, plan, plan.packed), mats = now.frames
   const solids = layers.pieces.flatMap(piece => {
     const m = mats[piece.frame]
-    if (!m || piece.kind === 'chip') return []
+    if (!m || piece.kind === 'chip' || lift(piece, now, plan) === null) return [] // gone: torn off before the box closed
     const n = new Vector3(0, 0, 1).transformDirection(m), tris: (Solid & { box: Box })[] = []
     for (let k = 0; k < piece.tris.length; k += 3) {
       const tri = [0, 1, 2].map(o => piece.pts[piece.tris[k + o]])

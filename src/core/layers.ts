@@ -59,7 +59,7 @@ function inner({ pts, tris }: { pts: Pt[]; tris: number[] }): Pt {
 
 function findPatches(doc: Doc, sheet: Sheet, stray: string[]): Patch[] {
   const out: Patch[] = []
-  for (const kind of ['add', 'peel'] as const) {
+  for (const kind of ['peel', 'add'] as const) { // a piece set into a peeled area rests on its floor
     const lines = doc.segs.filter(s => s.kind === kind), loops = outlines(lines).map(l => ({ ...l, area: area(l.loop), mark: undefined as Mark | undefined, holes: [] as Pt[][], hole: false }))
     const loosely = lines.length - loops.reduce((n, l) => n + l.segs.length, 0)
     if (loosely) stray.push(`${loosely} ${kind === 'add' ? 'add-on' : 'peel'} line${loosely > 1 ? 's do' : ' does'} not form a closed outline`)
