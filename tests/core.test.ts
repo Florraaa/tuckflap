@@ -314,3 +314,12 @@ test('the size between walls and the advice when a block does not fit match the 
   }
   expect(fitAdvice(-1, 5, 1)).toEqual({ shift: 3 }); expect(fitAdvice(null, -1, 1)).toBeNull()
 })
+
+test.each(['mirror-x', 'mirror-y', 'rotate'] as const)('%s keeps seals and nested blanks whole', way => {
+  const box2 = template('lidbox'), sheet = buildSheet(box2), edge = bounds(sheet.parts[0].faces.flatMap(f => sheet.faces[f].loop.map(i => sheet.pts[i]))).x1, r = shape(box2, sheet, { id: 'seal', w: 20, h: 40, turned: false, side: 'outside' }, [edge - 1, 43])
+  const doc = { ...box2, segs: [...box2.segs, ...r.segs], marks: [...box2.marks, ...r.marks] }, tell = (d: Doc) => { const l = run(d).plan.layers; return [l.stray, l.patches.map(p => [p.material.name, Math.round(p.area)])] }
+  expect(r.segs.length).toBe(5)
+  for (const ids of [new Set([...r.segs, ...r.marks].map(x => x.id)), new Set([...doc.segs, ...doc.marks].map(x => x.id))]) { const d = flip(doc, buildSheet(doc), ids, way); expect(ids.size > 10 ? tell(d) : run(d).plan.layers.patches.length + run(d).sheet.loose.length).toEqual(ids.size > 10 ? tell(doc) : 1) }
+  const l = (dx: number, dy: number, k: number) => ([[0, 0], [100, 0], [100, 20], [20, 20], [20, 100], [0, 100]] as Pt[]).map(([x, y]): Pt => [dx + k * x, dy + k * y]).map((p, i, a) => line('cut', p, a[(i + 1) % 6])), nested = { ...emptyDoc(), segs: [...l(0, 0, 1), ...l(130, 130, -1)] }
+  const s = run(flip(nested, buildSheet(nested), new Set(nested.segs.map(x => x.id)), way)).sheet; expect([s.parts.length, s.loose.length, s.faces.map(f => Math.round(f.area))]).toEqual([2, 0, [3600, 3600]])
+})
