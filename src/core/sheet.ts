@@ -1,5 +1,5 @@
 import { material, type Material } from './materials'
-import { bounds, dist, flatten, isBoard, isFold, type Doc, type Kind, type Mark, type Pt, type Seg } from './types'
+import { bounds, dist, flatten, isBoard, isFold, newId, type Doc, type Kind, type Mark, type Pt, type Seg } from './types'
 
 /** Lines closer than this are treated as touching (mm). */
 export const SNAP = 0.1
@@ -224,6 +224,23 @@ export function closeGaps(segs: Seg[], reach = 1): Seg[] {
     }
   }
   return out
+}
+
+/** Straight cuts without the stretches that lie on a working fold, a perforation or an earlier cut. The sheet reads such lines as one, and so must a cutter. */
+export function trimCuts(segs: Seg[], s: Sheet): Seg[] {
+  const under = s.hinges.filter(h => h.seg.kind !== 'cut').map((h): [Pt, Pt] => [s.pts[h.u], s.pts[h.v]])
+  return segs.flatMap(c => {
+    const l = dist(c.p, c.q)
+    if (c.kind !== 'cut' || c.c || l < SNAP) return [c]
+    const x = (c.q[0] - c.p[0]) / l, y = (c.q[1] - c.p[1]) / l, along = (p: Pt) => (p[0] - c.p[0]) * x + (p[1] - c.p[1]) * y, off = (p: Pt) => Math.abs((p[1] - c.p[1]) * x - (p[0] - c.p[0]) * y)
+    const taken = under.filter(o => o.every(p => off(p) < SNAP)).map(o => o.map(along).sort((a, b) => a - b)).filter(([a, b]) => Math.min(b, l) - Math.max(a, 0) > SNAP).sort((a, b) => a[0] - b[0])
+    under.push([c.p, c.q])
+    if (!taken.length) return [c]
+    const left: [number, number][] = []; let at = 0
+    for (const [a, b] of [...taken, [l, l]]) { if (a - at > SNAP) left.push([at, a]); at = Math.max(at, b) }
+    const point = (d: number): Pt => (d <= 0 ? c.p : d >= l ? c.q : [c.p[0] + x * d, c.p[1] + y * d])
+    return left.map(([a, b], i) => ({ ...c, id: i ? newId() : c.id, p: point(a), q: point(b) }))
+  })
 }
 
 /** Split straight lines wherever another line touches or crosses them. */

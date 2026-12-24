@@ -8,7 +8,7 @@ import { TEMPLATES, type Spec } from '../core/templates'
 import { STYLE, bounds, dist, emptyDoc, flatten, foldAngle, isFold, segPoints, type Kind, type Mark, type Method, type V3 } from '../core/types'
 import type { Role } from '../core/interpret'
 import { onChanged, openFile, reload, safeToReplace, setRole } from './files'
-import { chains, faceAt } from '../core/sheet'
+import { chains, faceAt, trimCuts } from '../core/sheet'
 import { Sheet2D } from './Sheet2D'
 import { stage } from './stage'
 import { DEFAULT_SPEC, commit, corner, cover, dropDraft, editPatch, fillet, fromTemplate, get, load, lostDraft, moveBy, offsetCopy, panelMark, patchFolds, patchSegs, pickedPatch, placePart, remove, resizePatch, run, saveMaterial, scaleAll, selectPatch, set, setKind, subscribe, toast, use, type Board, type Tool } from './store'
@@ -188,6 +188,8 @@ function CheckPanel() {
   if (sheet.loose.length) issues.push({ text: `${sheet.loose.length} cut end${sheet.loose.length > 1 ? 's' : ''} not joined to anything`, bad: !sheet.faces.length, fix: ['Close gaps', () => run('close-gaps')] })
   if (!sheet.faces.length) issues.push({ text: 'No closed panel yet, so there is nothing to fold', bad: true })
   if (idle.length) issues.push({ text: `${idle.length} fold line${idle.length > 1 ? 's do' : ' does'} not run edge to edge`, bad: true, go: () => set({ sel: new Set(idle.map(s => s.id)) }) })
+  const tidy = trimCuts(doc.segs, sheet), under = doc.segs.length - tidy.filter(s => doc.segs.includes(s)).length
+  if (under) issues.push({ text: `${under} cut line${under > 1 ? 's lie' : ' lies'} on a fold or on another cut. Cutting files leave the doubled part out`, bad: false, fix: ['Remove it', () => commit({ ...doc, segs: tidy })] })
   const curved = doc.segs.filter(s => isFold(s.kind) && s.c)
   if (curved.length) issues.push({ text: `${curved.length} curved fold${curved.length > 1 ? 's' : ''} kept flat. Only straight lines can fold`, bad: false, go: () => set({ sel: new Set(curved.map(s => s.id)), face: -1 }) })
   for (const t of stray) issues.push({ text: t, bad: true })
@@ -209,7 +211,7 @@ function CheckPanel() {
       <p className="hint">Outside {r.size.map(v => (Math.round(v * 100) / 100).toFixed(1)).join(' × ')} mm. {sheet.faces.filter(f => f.part >= 0).length} panels, {new Set([...sheet.hinges.map(h => h.seg), ...hinges.map(h => h.seg)].filter(foldAngle).map(s => s.id)).size} folds.</p>
     </>}
     {issues.map((i, k) => <div key={k} className={`issue ${i.bad ? 'bad' : ''}`}>{i.go ? <button className="link" onClick={i.go}>{i.text}</button> : <span>{i.text}</span>}{i.fix && <button onClick={i.fix[1]}>{i.fix[0]}</button>}</div>)}
-    {issues.length === (curved.length ? 1 : 0) && <p className="ok">Folds cleanly, nothing collides</p>}
+    {issues.length === +!!curved.length + +!!under && <p className="ok">Folds cleanly, nothing collides</p>}
   </Section>
 }
 

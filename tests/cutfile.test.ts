@@ -3,7 +3,7 @@ import { readDxf, writeDxf, writeSvg } from '../src/core/cutfile'
 import { inspect, plan as planOf } from '../src/core/fold'
 import { interpret } from '../src/core/interpret'
 import { layOut, perSheet, production } from '../src/core/production'
-import { buildSheet } from '../src/core/sheet'
+import { buildSheet, trimCuts } from '../src/core/sheet'
 import { plate, shape } from '../src/core/extras'
 import { TEMPLATES } from '../src/core/templates'
 import { bounds, emptyDoc, flatten, newId, type Doc, type Pt } from '../src/core/types'
@@ -44,4 +44,11 @@ test('a curved crease stays a flat crease through DXF, and a straight one drawn 
   expect(size(doc)).toEqual([100, 50, 1.5]); expect(size(back.doc)).toEqual([100, 50, 1.5]); expect(folds.every(s => s.c)).toBe(true); expect(back.doc.segs.some(s => s.kind === 'perf')).toBe(false)
   const far = Math.max(...folds.flatMap(s => flatten(s)).map(p => p[0])); expect(far).toBeCloseTo(71.25, 1)
   const straight = interpret({ strokes: [{ color: '#0000ff', dash: [3, 1.5], layer: '', pieces: [[[60, 0], [60, 10], [60, 40], [60, 50]]] }], texts: [] }); expect(straight.warnings).toEqual([]); expect(straight.doc.segs[0].c).toBeUndefined()
+})
+
+test('a fold drawn over a cut is creased, not cut', () => {
+  const fold = { id: newId(), kind: 'valley' as const, p: [60, 0] as Pt, q: [60, 50] as Pt }, doc = { ...emptyDoc(), segs: [...plate('cut', [30, 25], 60, 50), ...plate('cut', [90, 30], 60, 60), fold] }, sheet = buildSheet(doc), layers = planOf(doc, sheet).layers
+  const raw = readDxf(writeDxf(doc, layers)), on = (l: string) => raw.strokes.filter(s => s.layer === l).flatMap(s => s.pieces).filter(p => p.every(q => q[0] === 60)).map(p => p.map(q => q[1]).sort((a, b) => a - b))
+  expect(on('CUT')).toEqual([[50, 60]]); expect(on('CREASE_VALLEY')).toEqual([[0, 50]]); expect(production(doc, sheet, layers).cut).toBeCloseTo(60 + 60 + 50 + 60 + 60 + 60 + 10)
+  for (const t of TEMPLATES) { const d = t.make({ block: [100, 80, 30], board: 1.5, clearance: 1, insert: 12 }); expect(trimCuts(d.segs, buildSheet(d))).toEqual(d.segs) }
 })

@@ -1,5 +1,5 @@
 import type { Layers, Patch } from './layers'
-import type { Sheet } from './sheet'
+import { trimCuts, type Sheet } from './sheet'
 import { bounds, dist, flatten, isFold, mapSeg, type Doc, type Pt, type Seg } from './types'
 
 export interface CutRow { what: string; material: string; t: number; w: number; h: number; count: number; /** cm² */ area: number; /** grams, all of them together */ weight: number }
@@ -21,7 +21,7 @@ export function production(doc: Doc, sheet: Sheet, layers: Layers): Production {
     const b = bounds(p.outer), area = p.area / 100, weight = grams(area, p.t, p.material.density), same = rows.find(r => r.what === 'Added' && r.material === p.material.name && Math.abs(r.t - p.t) < 0.001 && Math.abs(r.area - area) < 0.01 && Math.abs(r.w - b.w) < 0.05 && Math.abs(r.h - b.h) < 0.05)
     if (same) { same.count++; same.weight += weight } else rows.push({ what: 'Added', material: p.material.name, t: p.t, w: b.w, h: b.h, count: 1, area, weight })
   }
-  const board = doc.segs.filter(s => s.kind === 'cut'), all = bounds(sheet.parts.flatMap(p => p.faces.flatMap(f => sheet.faces[f].loop.map(v => sheet.pts[v]))))
+  const board = trimCuts(doc.segs, sheet).filter(s => s.kind === 'cut'), all = bounds(sheet.parts.flatMap(p => p.faces.flatMap(f => sheet.faces[f].loop.map(v => sheet.pts[v]))))
   return { rows, weight: rows.reduce((n, r) => n + r.weight, 0), cut: length(board), fold: length(doc.segs.filter(s => isFold(s.kind))), blank: { w: all.w, h: all.h } }
 }
 

@@ -2,7 +2,7 @@ import type { Raw } from './interpret'
 import { blockLabel, boardLabel, foldLabel, markLabel } from './interpret'
 import type { Layers } from './layers'
 import { layOut } from './production'
-import { chains } from './sheet'
+import { buildSheet, chains, trimCuts } from './sheet'
 import { STYLE, bounds, flatten, isFold, lerp, segPoints, type Doc, type Pt, type Seg } from './types'
 
 /**
@@ -11,7 +11,7 @@ import { STYLE, bounds, flatten, isFold, lerp, segPoints, type Doc, type Pt, typ
  */
 interface CutLayer { name: string; color: string; aci: number; segs: Seg[] }
 function cutLayers(doc: Doc, layers: Layers): { list: CutLayer[]; notes: { text: string; at: Pt; size: number }[] } {
-  const by = (f: (s: Seg) => boolean) => doc.segs.filter(f), b = bounds(doc.segs.flatMap(s => [s.p, s.q])), extra = layOut(doc, layers.patches, Math.max(b.w, 200)), drop = b.y0 - 25
+  const lines = trimCuts(doc.segs, buildSheet(doc)), by = (f: (s: Seg) => boolean) => lines.filter(f), b = bounds(doc.segs.flatMap(s => [s.p, s.q])), extra = layOut(doc, layers.patches, Math.max(b.w, 200)), drop = b.y0 - 25
   const put = (s: Seg): Seg => { const f = (p: Pt): Pt => [p[0] + b.x0, p[1] + drop]; return { ...s, kind: 'cut', p: f(s.p), q: f(s.q), ...(s.c && { c: s.c.map(f) as [Pt, Pt] }) } }
   const fold = (kind: Seg['kind'], method?: Seg['method']) => by(s => s.kind === kind && s.method === method)
   const list: CutLayer[] = [
