@@ -1,9 +1,9 @@
 import { Vector3 } from 'three'
 import { describe, expect, test } from 'vitest'
-import { inspect, lift, plan as planOf, pose } from '../src/core/fold'
+import { between, fitAdvice, inspect, lift, plan as planOf, pose } from '../src/core/fold'
 import { buildSheet, closeGaps, splitAtCrossings, wholeFolds } from '../src/core/sheet'
 import { carry, follows } from '../src/core/carry'
-import { ITEMS, clearOfHoles, coverPanel, punch, shape } from '../src/core/extras'
+import { ITEMS, clearOfHoles, coverPanel, plate, punch, shape } from '../src/core/extras'
 import { addPanels, basePanel, freeEdges, suggest } from '../src/core/grow'
 import { flip } from '../src/core/mirror'
 import { TEMPLATES, type Spec } from '../src/core/templates'
@@ -303,4 +303,14 @@ test('panels are not grown over board that is already there', () => {
 test('walls leave the room the base was made with', () => {
   const doc: Doc = { ...emptyDoc(), board: 3 }, base = basePanel(doc, 4), d = { ...doc, ...base }, sheet = buildSheet(d)
   expect(suggest(d, sheet, freeEdges(d, sheet, new Set([base.segs[0].id]))[0])).toBeCloseTo(30 + 4 + 1.5)
+})
+
+test('the size between walls and the advice when a block does not fit match the fit check', () => {
+  for (const board of [0.4, 1.5, 3]) for (const method of [undefined, 'halfcut', 'vgroove'] as const) {
+    const tray = (w: number): Doc => { const s = plate('cut', [w / 2, 41.5], w, 83), d: Doc = { ...emptyDoc(), board, block: [100, 60, 30], segs: s, marks: [mark('base', [w / 2, 41.5])] }, r = addPanels(d, buildSheet(d), new Set(s.map(x => x.id)), 32).doc; return { ...r, segs: r.segs.map(x => (x.kind === 'valley' && method ? { ...x, method } : x)) } }
+    const small = run(tray(100)), c = small.report.clearance, gap = between(small.sheet, small.plan, small.sheet.parts[0].base); expect(gap.w! - 100).toBeCloseTo(c.left! + c.right!); expect(gap.h! - 60).toBeCloseTo(c.front! + c.back!)
+    const a = fitAdvice(c.left, c.right, 1); if (method === 'halfcut') { expect(a).toBeNull(); continue }
+    const fixed = run(tray(100 + (a as { grow: number }).grow)).report; expect([fixed.clearance.left, fixed.clearance.right].map(v => +v!.toFixed(3))).toEqual([1, 1]); expect(fixed.blockHits).toEqual([])
+  }
+  expect(fitAdvice(-1, 5, 1)).toEqual({ shift: 3 }); expect(fitAdvice(null, -1, 1)).toBeNull()
 })

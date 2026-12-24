@@ -20,7 +20,10 @@ npm run test:app   # drives the real app
 
 **Start from a template.** Enter the block size, board and clearance, and pick a box. Change any number and the box follows, until you edit a line by hand.
 
-**Draw it here.** Choose Blank sheet, draw a closed outline in Cut, then add folds. Type a number while drawing to set an exact length (`120x60` for a rectangle).
+**Draw it here.** Two ways to begin:
+
+- **Draw from a base panel** puts down the panel your block stands on, already sized for the clearance and the board. Press **Add 4 walls**, then select the top edge of a wall and press **Add panel** for a lid. The suggested lengths include what each fold uses up, and corners get relief.
+- **Blank sheet**: draw a closed outline in Cut, then add folds. Type a number while drawing to set an exact length (`120x60` for a rectangle). A line aimed roughly straight is drawn exactly straight. Any straight outside edge can grow a panel the same way.
 
 **Draw it in Illustrator.** Open a PDF, AI, SVG or DXF, or press **Edit in Illustrator**. Each time you save there, the 3D view here updates. The line styles are in [docs/DIELINE-RULES.md](docs/DIELINE-RULES.md); the quickest start is to open a file from `examples/` and copy its lines.
 
@@ -57,7 +60,7 @@ On a template, added pieces follow when you change the block size: large ones st
 
 ## Checks
 
-After every change the app reports the space on each side of the block, how many layers stand on that side, the outside size, panels or pieces that collide, thick pieces laid across a fold, folds that run the wrong way for the flutes or grain, folds that do not reach an edge, and open outlines. Click a problem to see where it is.
+After every change the app reports the space on each side of the block, how many layers stand on that side, the outside size, panels or pieces that collide, thick pieces laid across a fold, folds that run the wrong way for the flutes or grain, folds that do not reach an edge, and open outlines. In a box you drew yourself it also says how much wider or deeper to make it when the block does not fit. Point at a panel to see its size between the folds and between its walls. Click a problem to see where it is.
 
 ## Output
 
@@ -71,6 +74,8 @@ After every change the app reports the space on each side of the block, how many
 
 - Panels are rigid. The app does not simulate bending, bulging or friction.
 - Curved folds stay flat.
+- Added walls are plain rectangles; glue tabs, tucks and dust flaps are drawn by hand or come with a template. Their lengths assume creases, not half cuts or V grooves.
+- PDF labels hold Western European letters only; others are saved as `_`.
 - Weights use typical densities, and sheet counts use straight rows, not interlocking blanks. Treat both as estimates.
 - Layers per side is a count, not a strength rating.
 - If folds form a closed ring, as in a folded web corner, the finished shape is checked but the panels can drift apart partway through the animation.
@@ -78,4 +83,4 @@ After every change the app reports the space on each side of the block, how many
 
 ## Code
 
-`src/core` has no UI: `sheet.ts` turns lines into panels, `fold.ts` folds and checks them, `interpret.ts` holds the drawing rules, `pdf-read.ts` and `pdf-write.ts` handle files, `templates.ts` the boxes, `layers.ts` everything stuck on or peeled off, `extras.ts` the palette, `cutfile.ts` DXF and SVG, `production.ts` the cut list. `src/ui` is the interface and `electron/` the Mac shell.
+`src/core` has no UI: `sheet.ts` turns lines into panels, `fold.ts` folds and checks them, `interpret.ts` holds the drawing rules, `pdf-read.ts` and `pdf-write.ts` handle files, `templates.ts` the boxes, `grow.ts` panels added to an edge, `mirror.ts` mirroring and turning, `layers.ts` everything stuck on or peeled off, `extras.ts` the palette, `cutfile.ts` DXF and SVG, `production.ts` the cut list. `src/ui` is the interface and `electron/` the Mac shell.

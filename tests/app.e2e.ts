@@ -292,3 +292,11 @@ test.concurrent('a lidded box from one base panel, without a sum', opts, async (
   await answer(join(dir, 'grown.pdf')); await menu('save'); await toast(page, /Saved grown/); await menu('open'); await page.locator('text=Lines in this file').waitFor(); expect(await side(page)).toContain('6 panels, 5 folds')
   expect(errors).toEqual([]); await app.close()
 })
+
+test.concurrent('a block that does not fit says how much to change', opts, async () => {
+  const { app, page, errors } = await start(), aside = page.locator('aside')
+  await page.click('text=Draw from a base panel'); await page.click('text=Add 4 walls'); await page.waitForTimeout(100); await page.mouse.move(...(await at(page, 30, 20))); expect(await page.locator('.corner').innerText()).toContain('103.5 × 83.5 mm, 102.0 × 82.0 between its walls')
+  await aside.getByLabel('Width').first().fill('105'); await page.keyboard.press('Enter'); expect(await side(page)).toContain('5 mm wider for 1 mm on each side')
+  await aside.getByLabel('Width').first().fill('90'); await page.keyboard.press('Enter'); await aside.getByLabel('Shift X').fill('8'); await page.keyboard.press('Enter'); await page.click('text=Move it'); expect(await aside.getByLabel('Shift X').inputValue()).toBe('0'); expect(await side(page)).toContain('Folds cleanly')
+  expect(errors).toEqual([]); await app.close()
+})

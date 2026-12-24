@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { ITEMS } from '../core/extras'
-import { SIDES, foldRoom, plain, type Item } from '../core/fold'
-import { freeEdges, suggest } from '../core/grow'
+import { SIDES, fitAdvice, foldRoom, plain, type Item } from '../core/fold'
+import { ROOM, freeEdges, suggest } from '../core/grow'
 import type { Patch } from '../core/layers'
 import { MATERIALS, material } from '../core/materials'
 import { perSheet, production } from '../core/production'
@@ -194,7 +194,7 @@ function StylesPanel() {
 }
 
 function CheckPanel() {
-  const sheet = use(s => s.sheet), r = use(s => s.report), doc = use(s => s.doc), plan = use(s => s.plan), block = use(s => s.showBlock), { patches, hinges, stray } = plan.layers
+  const sheet = use(s => s.sheet), r = use(s => s.report), doc = use(s => s.doc), plan = use(s => s.plan), block = use(s => s.showBlock), origin = use(s => s.origin), { patches, hinges, stray } = plan.layers
   if (!doc.segs.length) return null
   const issues: { text: string; bad: boolean; go?: () => void; fix?: [string, () => void] }[] = []
   const name = (i: Item) => (i.patch >= 0 ? `the ${plain(patches[i.patch].material.name)}` : sheet.faces[i.face].name ?? 'a panel'), show = (a: Item, b?: Item) => () => (a.patch >= 0 ? selectPatch(patches[a.patch]) : set({ face: a.face, hover: b && b.patch < 0 ? b.face : -1, sel: new Set() })), cap = (t: string) => t[0].toUpperCase() + t.slice(1)
@@ -209,6 +209,12 @@ function CheckPanel() {
   for (const t of stray) issues.push({ text: t, bad: true })
   for (const m of r.misfits) issues.push({ text: `Panels miss each other by ${m.gap.toFixed(1)} mm at this fold`, bad: true, go: () => set({ sel: new Set([sheet.hinges[m.hinge].seg.id]) }) })
   if (block && r.blockHits.length) issues.push({ text: `The block runs into ${r.blockHits.length === 1 ? name(r.blockHits[0]) : `${r.blockHits.length} things`}`, bad: true, go: show(r.blockHits[0]) })
+  // A hand-drawn box: say how much to change, thickness included. A template has its own numbers for this
+  if (block && !origin && sheet.parts.length === 1) for (const [k, low, high, more, axis] of [[0, r.clearance.left, r.clearance.right, 'wider', 'right'], [1, r.clearance.front, r.clearance.back, 'deeper', 'back']] as const) {
+    const a = fitAdvice(low, high, ROOM)
+    if (a && 'grow' in a) issues.push({ text: `Make the base, and any panel that covers it, ${fix(a.grow)} mm ${more} for ${ROOM} mm on each side`, bad: false })
+    else if (a) issues.push({ text: `There is room if the block moves ${fix(Math.abs(a.shift))} mm to the ${a.shift > 0 ? axis : k ? 'front' : 'left'}`, bad: false, fix: ['Move it', () => commit({ ...doc, blockPos: doc.blockPos.map((v, i) => (i === k ? v + a.shift : v)) as V3 })] })
+  }
   for (const p of r.stiff) issues.push({ text: `${cap(name({ face: -1, patch: p }))} is ${fix(patches[p].t)} mm thick and lies across a fold. Split it at the fold`, bad: true, go: show({ face: -1, patch: p }) })
   for (const c of r.clashes.slice(0, 8)) issues.push(c.depth <= c.t * 1.1
     ? { text: `${cap(name(c.a))} and ${name(c.b)} share one plane. Move a fold by ${fix(c.t)} mm so they stack`, bad: false, go: show(c.a, c.b) }

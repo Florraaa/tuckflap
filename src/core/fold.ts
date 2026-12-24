@@ -94,6 +94,20 @@ function pivot(j: Joint, deg: number) {
 /** How far the inside face of a panel stands in from its fold line at 90°: the inside size a fold uses up. Same rule as the turning axis. */
 export const foldRoom = (t: number, method?: Method) => t / 2 - pivot({ mid: 0, t, sign: 1, method } as Joint, 90)
 
+/** Width and depth left between the walls of a panel, where both opposite sides fold up at 90°. */
+export function between(sheet: Sheet, plan: Plan, face: number): { w: number | null; h: number | null } {
+  const b = bounds(sheet.faces[face].loop.map(i => sheet.pts[i])), sides: [0 | 1, number][] = [[0, b.x0], [0, b.x1], [1, b.y0], [1, b.y1]]
+  const takes = sides.map(([k, v]) => plan.joints.find(j => j.hinge >= 0 && (j.parent === face || j.child === face) && j.angle === 90 && j.sign > 0 && [j.u, j.v].every(p => Math.abs(p[k] - v) < 0.05))).map(j => (j ? foldRoom(j.t, j.method) : null))
+  const left = (size: number, x: number | null, y: number | null) => (x === null || y === null ? null : size - x - y)
+  return { w: left(b.w, takes[0], takes[1]), h: left(b.h, takes[2], takes[3]) }
+}
+/** What to change when the block does not fit between two opposite sides: more size, or only a shift. */
+export function fitAdvice(low: number | null, high: number | null, room: number): { grow: number } | { shift: number } | null {
+  if (low === null || high === null || Math.min(low, high) > -0.01) return null
+  const grow = 2 * room - low - high
+  return grow > 0.01 ? { grow } : { shift: (high - low) / 2 }
+}
+
 export interface Pose {
   /** One matrix per frame; sheet coordinates in, world out */
   frames: (Matrix4 | null)[]
