@@ -119,6 +119,7 @@ export function Sheet2D() {
 
   const down = (e: PointerEvent) => {
     if (document.activeElement instanceof HTMLElement) document.activeElement.blur()
+    const { doc, sel, sheet, nodes, plan: { layers } } = get() // leaving a number box may just have changed them
     const s = screen(e), w = world(s), base = { from: w, screen: s, view, doc, moved: false, add: e.shiftKey, by: [0, 0] as Pt }
     host.current!.setPointerCapture(e.pointerId)
     if (e.button === 1 || space.current) { drag.current = { ...base, mode: 'pan' }; return }

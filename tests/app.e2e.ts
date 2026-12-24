@@ -27,7 +27,7 @@ test.concurrent('draw a box by hand, save, reopen', opts, async () => {
   await page.keyboard.press('v'); await click(page, 70, 60)
   await page.getByLabel('Fold angle').first().fill('45'); await page.keyboard.press('Enter')
   await page.locator('.tag', { hasText: '45°' }).waitFor()
-  await menu('undo'); expect(await page.locator('.tag').count()).toBe(0); await menu('redo'); await page.locator('.tag', { hasText: '45°' }).waitFor()
+  await menu('undo'); await page.locator('.tag').waitFor({ state: 'detached' }); await menu('redo'); await page.locator('.tag', { hasText: '45°' }).waitFor()
   // Stretch the right edge out by 20 mm
   await page.keyboard.press('Escape'); await page.keyboard.press('s')
   await page.mouse.move(...(await at(page, 150, 30))); await page.mouse.down(); await page.mouse.move(...(await at(page, 170, 110)), { steps: 4 }); await page.mouse.up()
@@ -234,5 +234,15 @@ test.concurrent('SVG units, hidden layers, Inkscape layer names and clones', opt
     ['inkscape', `${edge}<g xmlns:inkscape="http://www.inkscape.org/namespaces/inkscape" id="layer1" inkscape:label="Valley"><g id="g12"><path d="M50 0v50" stroke="#000"/></g></g><g id="layer2" inkscape:label="Guides" xmlns:inkscape="http://www.inkscape.org/namespaces/inkscape"><path d="M20 0v50" stroke="#000"/></g>`, size],
     ['clone', `<defs><g id="half"><path d="M0 0H50M0 50H50" stroke="#000"/></g></defs><use href="#half"/><use href="#half" x="50"/><path d="M0 0V50M100 0V50" stroke="#000"/>${fold}`, size]]
   for (const [name, body, want] of all) { const f = join(dir, `${name}.svg`); writeFileSync(f, `<svg xmlns="http://www.w3.org/2000/svg" width="377.953px" height="188.976" viewBox="0 0 100 50"><g fill="none">${body}</g></svg>`); await answer(f); await menu('open'); await page.waitForFunction((n: string) => document.querySelector('.doc b')!.textContent === n, name); await page.waitForTimeout(100); expect([name, await side(page)]).toEqual([name, expect.stringMatching(want)]) }
+  expect(errors).toEqual([]); await app.close()
+})
+
+test.concurrent('a number being typed is kept by Save and by a drag, and dropped by Escape', opts, async () => {
+  const { app, page, errors, menu, answer } = await start(), board = page.getByLabel('Board thickness'), length = page.getByLabel('Length', { exact: true })
+  await page.click('dialog >> text=Blank sheet'); await page.keyboard.press('r'); await click(page, 40, 40); await page.mouse.move(...(await at(page, 90, 80))); await page.keyboard.type('120x60'); await page.keyboard.press('Enter')
+  await page.keyboard.press('l'); await page.keyboard.press('2'); await click(page, 100, 40); await click(page, 100, 100); await page.keyboard.press('Escape'); await page.keyboard.press('v')
+  await click(page, 100, 60); await length.fill('33'); await page.keyboard.press('Escape'); expect(await length.inputValue()).toBe('60')
+  await page.getByLabel('Fold angle').first().fill('45'); const [x, y] = await at(page, 160, 63); await page.mouse.move(x, y); await page.mouse.down(); await page.mouse.move(...(await at(page, 170, 63)), { steps: 4 }); await page.mouse.up(); await page.locator('.tag', { hasText: '45°' }).waitFor()
+  await page.keyboard.press('Escape'); await board.fill('2.7'); await answer(join(dir, 'typing.pdf')); await menu('save'); await toast(page, /Saved typing/); await menu('open'); await page.locator('text=Lines in this file').waitFor(); expect(await board.inputValue()).toBe('2.7')
   expect(errors).toEqual([]); await app.close()
 })

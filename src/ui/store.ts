@@ -281,5 +281,8 @@ export const drawing: Record<string, () => void> = {
   fit: () => set({ fit: state.fit + 1 }), play: () => set({ playing: !state.playing }), new: () => set({ dialog: 'new' }),
 }
 const TEXT = new Set(['undo', 'redo', 'copy', 'cut', 'paste', 'select-all'])
-export function run(id: string) { if (typing() && TEXT.has(id)) return; drawing[id]?.() }
+export function run(id: string) {
+  if (typing()) { if (TEXT.has(id)) return; (document.activeElement as HTMLElement).blur() } // a number still being typed counts
+  drawing[id]?.()
+}
 export { typing }

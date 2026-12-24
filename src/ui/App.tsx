@@ -18,13 +18,13 @@ const fix = (v: number) => String(+v.toFixed(2))
 
 /** Number box: commits on Enter or blur, arrow keys step. */
 function Num({ label, value, onChange, unit = 'mm', min = -Infinity, max = Infinity, step = 1, placeholder }: { label: string; value: number | undefined; onChange: (v: number) => void; unit?: string; min?: number; max?: number; step?: number; placeholder?: string }) {
-  const [text, setText] = useState<string | null>(null), shown = text ?? (value === undefined ? '' : fix(value))
+  const [text, setText] = useState<string | null>(null), shown = text ?? (value === undefined ? '' : fix(value)), dropped = useRef(false)
   const apply = (raw: string) => { const v = parseFloat(raw.replace(',', '.')); setText(null); if (isFinite(v)) { const c = Math.min(max, Math.max(min, v)); if (c !== value) onChange(c) } }
   return (
     <label className="num"><span>{label}</span>
-      <input inputMode="decimal" value={shown} placeholder={placeholder} aria-label={label} onChange={e => setText(e.target.value)} onFocus={e => e.target.select()} onBlur={e => text !== null && apply(e.target.value)}
+      <input inputMode="decimal" value={shown} placeholder={placeholder} aria-label={label} onChange={e => setText(e.target.value)} onFocus={e => e.target.select()} onBlur={e => { if (!dropped.current && text !== null) apply(e.target.value); dropped.current = false }}
         onKeyDown={e => { if (e.key === 'Enter') e.currentTarget.blur() // blur commits, and gives ⌘Z back to the drawing
-          if (e.key === 'Escape') { setText(null); e.currentTarget.blur() } if (e.key === 'ArrowUp' || e.key === 'ArrowDown') { e.preventDefault(); apply(String((parseFloat(shown) || 0) + (e.key === 'ArrowUp' ? 1 : -1) * step * (e.shiftKey ? 10 : 1))) } }} />
+          if (e.key === 'Escape') { dropped.current = true; e.stopPropagation(); setText(null); e.currentTarget.blur() } if (e.key === 'ArrowUp' || e.key === 'ArrowDown') { e.preventDefault(); apply(String((parseFloat(shown) || 0) + (e.key === 'ArrowUp' ? 1 : -1) * step * (e.shiftKey ? 10 : 1))) } }} />
       <i>{unit}</i></label>
   )
 }
