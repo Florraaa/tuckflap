@@ -2,7 +2,7 @@ import { PDFDocument, StandardFonts, degrees, rgb, type PDFFont, type PDFPage, a
 import { blockLabel, boardLabel, foldLabel, markLabel } from './interpret'
 import { buildLayers, outlines } from './layers'
 import { layOut, production } from './production'
-import { buildSheet, chains, faceAt, inLoop } from './sheet'
+import { buildSheet, chains, faceAt, inLoop, project } from './sheet'
 import { STYLE, bounds, dist, isFold, lerp, mapSeg, pt, segPoints, type Doc, type Kind, type Pt, type Seg } from './types'
 
 const rgbOf = (hex: string) => [1, 3, 5].map(i => parseInt(hex.slice(i, i + 2), 16) / 255) as [number, number, number]
@@ -23,7 +23,7 @@ export async function writePdf(doc: Doc, title: string, views: { image: Uint8Arr
     if (!l) continue
     let a = Math.atan2(s.q[1] - s.p[1], s.q[0] - s.p[0]); if (a > Math.PI / 2 + 0.01) a -= Math.PI; if (a <= -Math.PI / 2 + 0.01) a += Math.PI
     const width = font.widthOfTextAtSize(l, 1), size = Math.max(0.8, Math.min(2.4, (dist(s.p, s.q) * 0.8) / width)) /* never the full length of its fold: touching labels read as one */, r = (width * size) / 2
-    const mid = lerp(s.p, s.q, 0.5), beside = [3, -3, 4.5, -4.5].map((d): Pt => [mid[0] - Math.sin(a) * d, mid[1] + Math.cos(a) * d]) // no room along a short fold: step off it, still within its 6 mm
+    const mid = lerp(s.p, s.q, 0.5), beside = [3, -3, 4.5, -4.5].map((d): Pt => [mid[0] - Math.sin(a) * d, mid[1] + Math.cos(a) * d]).filter((p, i) => doc.segs.every(o => o === s || !isFold(o.kind) || project(p, o.p, o.q)[1] > [3, 3, 4.5, 4.5][i] + 0.05)) // no room along a short fold: step off it, still within its 6 mm
     const at = [...[0.5, 0.35, 0.65, 0.2, 0.8].map(t => lerp(s.p, s.q, t)), ...beside].find(p => placed.every(o => !hits(o, p, r, size, a))) ?? lerp(s.p, s.q, 0.5)
     placed.push({ at, r, w: Math.abs(Math.cos(a)) * r * 2 + 3 }); label(l, at, a, size)
   }

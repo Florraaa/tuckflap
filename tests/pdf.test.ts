@@ -139,3 +139,8 @@ test('spaced-out labels from other programs are read whole', async () => {
   const pdf = await PDFDocument.create(), p = pdf.addPage([400, 200]), font = await pdf.embedFont(StandardFonts.Helvetica), say = ['BASE   @0,0,3', 'BOARD 1.5 mm   E-flute', 'ADD 1 mm   Felt   INSIDE']; say.forEach((t, i) => p.drawText(t, { x: 20, y: 40 + i * 40, size: 8, font }))
   expect((await read(await pdf.save())).texts.map(t => t.text)).toEqual(say.map(t => t.replace(/ +/g, ' ')))
 })
+
+test('a label that steps off a short fold is not taken by the fold beside it', async () => {
+  const doc: Doc = { ...TEMPLATES[0].make({ block: [100, 80, 30], board: 1.5, clearance: 1, insert: 0 }), marks: [], segs: [...plate('cut', [50, 3], 100, 6), ...[60, 64].flatMap(x => [0, 3].map(y => ({ id: newId(), kind: 'valley' as const, p: [x, y] as Pt, q: [x, y + 3] as Pt, step: x === 60 ? 1 : 2 })))] }
+  expect(interpret(await read(await writePdf(doc, 'x'))).doc.segs.filter(s => s.kind === 'valley').sort((a, b) => a.p[0] - b.p[0]).map(s => s.step)).toEqual([1, 1, 2, 2])
+})
