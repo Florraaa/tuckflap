@@ -22,16 +22,17 @@ npm run test:app   # drives the real app
 
 **Draw it here.** Choose Blank sheet, draw a closed outline in Cut, then add folds. Type a number while drawing to set an exact length (`120x60` for a rectangle).
 
-**Draw it in Illustrator.** Open a PDF, AI or SVG, or press **Edit in Illustrator**. Each time you save there, the 3D view here updates. The line styles are in [docs/DIELINE-RULES.md](docs/DIELINE-RULES.md); the quickest start is to open a file from `examples/` and copy its lines.
+**Draw it in Illustrator.** Open a PDF, AI, SVG or DXF, or press **Edit in Illustrator**. Each time you save there, the 3D view here updates. The line styles are in [docs/DIELINE-RULES.md](docs/DIELINE-RULES.md); the quickest start is to open a file from `examples/` and copy its lines.
 
 ## Keys
 
 | Key | Tool | Key | Action |
 |---|---|---|---|
-| V | Select | 1 to 4 | Cut, valley, mountain, perforation |
+| V | Select | 1 to 6 | Cut, valley, mountain, perforation, added piece, peeled area |
 | S | Stretch points | Arrows | Move 1 mm (Shift 10, Option 0.1) |
 | L, R, C | Line, rectangle, circle | Shift | Keep lines straight |
 | M | Measure | Space + drag | Pan |
+| A | Add or take away | X | Turn the piece before placing it |
 | B | Mark the base panel | Pinch or Cmd + scroll | Zoom |
 | G | Mark a glue flap | Cmd + Return | Fold or unfold |
 
@@ -39,22 +40,42 @@ Double-click a line to select everything joined to it.
 
 **To make a box longer by hand:** press S, drag around the points on one side, and type the distance.
 
+## Strips, tape, peeling and tearing
+
+Press **A** and pick something, then click on the box:
+
+- **Stick on:** reinforcing strip, foam, double-sided tape, sticker, a seal that folds over an edge, clear film, ribbon, magnet, or another packed item such as a cable or manual.
+- **Take away:** peeled area, tear strip, window, hole, slot, thumb notch, hang hole, hand hole. Notches and holes trim the edges and folds they touch.
+
+Click a piece to change its material, thickness, side, size or the step at which it happens. Click a panel to name it, reinforce it, cover it with paper, peel it, or mark it to be torn off.
+
+On a template, added pieces follow when you change the block size: large ones stretch with their panel, small ones keep their size. Holes, notches and tear strips change the board itself, so set the size first.
+
+**Materials.** Each part can have its own board. Choose **New material…** to add yours.
+
+**Folds** can be creased, half cut or V-grooved, each with the right inside size.
+
 ## Checks
 
-After every change the app reports the space on each side of the block, the outside size, panels that collide, folds that do not reach an edge, and open outlines. Click a problem to see where it is.
+After every change the app reports the space on each side of the block, how many layers stand on that side, the outside size, panels or pieces that collide, thick pieces laid across a fold, folds that run the wrong way for the flutes or grain, folds that do not reach an edge, and open outlines. Click a problem to see where it is.
 
 ## Output
 
-- **PDF**: page 1 is the 1:1 dieline, page 2 shows the folding sequence. Illustrator keeps only page 1; saving from the app adds page 2 again.
+- **PDF**: page 1 is the 1:1 dieline. The next pages show every step, then a cut list with the extra pieces at 1:1. Illustrator keeps only page 1; saving from the app adds the others again.
+- **Cutting files**: DXF or SVG, one layer per operation. Stuck-on pieces are laid out separately, never cut into the board.
+- **Production** panel: weight, knife travel, and how many blanks fit on your stock sheet.
+- **Compare**: View > Hold This Version keeps the current shape as a purple outline while you change it. Compare with File does the same with another file.
 - **3D**: GLB, OBJ or STL at the fold position on screen. The block is a separate object in GLB and OBJ, and is left out of STL.
 
 ## Limits
 
 - Panels are rigid. The app does not simulate bending, bulging or friction.
 - Curved folds stay flat.
+- Weights use typical densities, and sheet counts use straight rows, not interlocking blanks. Treat both as estimates.
+- Layers per side is a count, not a strength rating.
 - If folds form a closed ring, as in a folded web corner, the finished shape is checked but the panels can drift apart partway through the animation.
 - Spot colour names are not read, only their colour.
 
 ## Code
 
-`src/core` has no UI: `sheet.ts` turns lines into panels, `fold.ts` folds and checks them, `interpret.ts` holds the drawing rules, `pdf-read.ts` and `pdf-write.ts` handle files, `templates.ts` the boxes. `src/ui` is the interface and `electron/` the Mac shell.
+`src/core` has no UI: `sheet.ts` turns lines into panels, `fold.ts` folds and checks them, `interpret.ts` holds the drawing rules, `pdf-read.ts` and `pdf-write.ts` handle files, `templates.ts` the boxes, `layers.ts` everything stuck on or peeled off, `extras.ts` the palette, `cutfile.ts` DXF and SVG, `production.ts` the cut list. `src/ui` is the interface and `electron/` the Mac shell.

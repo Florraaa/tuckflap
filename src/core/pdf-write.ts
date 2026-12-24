@@ -9,7 +9,7 @@ const rgbOf = (hex: string) => [1, 3, 5].map(i => parseInt(hex.slice(i, i + 2), 
 const INK = rgb(0.25, 0.25, 0.25)
 
 /** Write the drawing at 1:1 following docs/DIELINE-RULES.md. Everything the reader needs is visible on page 1. */
-export async function writePdf(doc: Doc, title: string, views: { image: Uint8Array; caption: string }[] = []): Promise<Uint8Array> {
+export async function writePdf(doc: Doc, title: string, views: { image: Uint8Array; caption: string }[] = [], cutList = true): Promise<Uint8Array> {
   const pdf = await PDFDocument.create(), font = await pdf.embedFont(StandardFonts.Helvetica), bold = await pdf.embedFont(StandardFonts.HelveticaBold)
   pdf.setTitle(title); pdf.setCreator('Packaging Composer')
   const b = bounds(doc.segs.length ? doc.segs.flatMap(segPoints) : [[0, 0], [100, 100]]), side = 18, foot = 46
@@ -95,7 +95,7 @@ export async function writePdf(doc: Doc, title: string, views: { image: Uint8Arr
 
   // Cut list, with the glued-on pieces drawn 1:1 underneath
   const layers = buildLayers(doc, sheet)
-  if (sheet.parts.length) {
+  if (cutList && sheet.parts.length) {
     const list = production(doc, sheet, layers), out = layOut(doc, layers.patches, 260), low = Math.min(0, ...out.map(o => o.at[1])), table = 32 + list.rows.length * 5.5, W3 = Math.max(297, ...out.map(o => o.at[0] + o.w + 30)), H3 = Math.max(210, table + 22 - low + 18), p3 = pdf.addPage([pt(W3), pt(H3)])
     text(ascii(`${title}: what to cut`), 15, H3 - 16, 4.2, bold, p3)
     const cols = [15, 60, 105, 130, 175, 195, 222], row = (cells: string[], y: number, f = font) => cells.forEach((c, i) => text(ascii(c), cols[i], y, 2.8, f, p3))

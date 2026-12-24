@@ -132,7 +132,12 @@ Object.assign(drawing, {
   'save-close': async () => { if (await save()) await desk().close() }, 'discard-close': async () => { dropDraft(); await desk().close() },
   illustrator: async () => {
     if ((get().dirty || !get().file) && !(await save())) return
-    try { await desk().illustrator(get().file!); toast('Save in Illustrator and the 3D view updates here.') } catch (e) { toast(message(e), true) }
+    try {
+      const { file, doc, name, foreign } = get()
+      // With more than one page Illustrator stops to ask which one, and drops the rest on saving. Hand it page 1 only.
+      if (!foreign) { ownWrite = Date.now(); await desk().write(file!, await writePdf(doc, name, [], false)); ownWrite = Date.now(); await desk().watch(file!) }
+      await desk().illustrator(file!); toast('Save in Illustrator and the box updates here. Save here to add the assembly pages again.')
+    } catch (e) { toast(message(e), true) }
   },
   reveal: () => (get().file ? desk().reveal(get().file!) : toast('Save the box first.')),
   ...Object.fromEntries((['glb', 'obj', 'stl', 'dxf', 'svg'] as const).map(k => [`export-${k}`, () => exportAs(k)])),
