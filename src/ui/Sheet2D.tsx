@@ -74,10 +74,16 @@ export function Sheet2D() {
   }
 
   useEffect(() => {
+    let tabbed = false // the focused control was reached with Tab, not clicked
+    const point = () => { tabbed = false }
     const key = (e: KeyboardEvent) => {
+      if (e.key === 'Tab') tabbed = true
       if (typing() || get().dialog || get().onMaterial) return
-      const { start, cursor, typed } = live.current, s = get(), k = e.key
-      if (k === ' ' ) { space.current = e.type === 'keydown'; e.preventDefault(); return }
+      const { start, cursor, typed } = live.current, s = get(), k = e.key, on = document.activeElement
+      if (e.type === 'keyup' && k === ' ') space.current = false
+      // Lists keep every key, sliders their arrows, and a control reached with Tab the key that presses it. After a click, Space still pans
+      if (on instanceof HTMLSelectElement || (k.startsWith('Arrow') && on?.matches('[type=range]')) || (k === ' ' && tabbed && on?.matches('button, summary, input'))) return
+      if (k === ' ') { space.current = e.type === 'keydown'; e.preventDefault(); return }
       if (e.type === 'keyup' || e.metaKey || e.ctrlKey) return
       if (start && cursor && /^[\d.,x]$/.test(k)) { setTyped(typed + k); return e.preventDefault() }
       if (start && k === 'Backspace') return setTyped(typed.slice(0, -1))
@@ -95,8 +101,8 @@ export function Sheet2D() {
       const n = (['cut', 'valley', 'mountain', 'perf', 'add', 'peel'] as const)[+k - 1]
       if (n) setKind(n)
     }
-    window.addEventListener('keydown', key); window.addEventListener('keyup', key)
-    return () => { window.removeEventListener('keydown', key); window.removeEventListener('keyup', key) }
+    window.addEventListener('keydown', key); window.addEventListener('keyup', key); window.addEventListener('pointerdown', point, true)
+    return () => { window.removeEventListener('keydown', key); window.removeEventListener('keyup', key); window.removeEventListener('pointerdown', point, true) }
   }, [])
   useEffect(() => { setStart(null); setTyped(''); if (tool !== 'measure') setMeasured(null) }, [tool])
 

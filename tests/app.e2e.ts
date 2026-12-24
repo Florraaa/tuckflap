@@ -154,3 +154,15 @@ test.concurrent('the fold plays every time it is asked to, and carries on the wa
   expect(r.dead).toBe(0); expect(r.paused).toBeLessThan(6); expect(r.later).toBeLessThan(r.paused)
   expect(errors).toEqual([]); await app.close()
 })
+
+test.concurrent('controls keep their own keys, and Space still pans', opts, async () => {
+  const { app, page, errors } = await start(), slider = page.getByLabel('Fold position'), tool = () => page.locator('.tools .on').getAttribute('aria-label'), view = () => page.locator('.sheet2d svg > g').first().getAttribute('transform')
+  await page.click('text=Create box'); await page.waitForTimeout(200)
+  await slider.focus(); await page.keyboard.press('Home'); await page.keyboard.press('ArrowRight'); expect(await slider.inputValue()).toBe('1'); await page.keyboard.press('ArrowLeft'); expect(await slider.inputValue()).toBe('0')
+  await page.keyboard.press('Shift+Tab'); await page.keyboard.press(' '); await page.getByLabel('Pause').waitFor(); await page.keyboard.press(' ')
+  await page.locator('aside .pick select').first().focus(); await page.keyboard.press('b'); expect(await tool()).toBe('Select')
+  // A tool picked with the mouse has focus too, but Space belongs to the sheet
+  await page.click('[aria-label="Line"]'); const was = await view(), [x, y] = await at(page, 50, 50); await page.keyboard.down(' '); await page.mouse.move(x, y); await page.mouse.down(); await page.mouse.move(x + 80, y + 30, { steps: 3 }); await page.mouse.up(); await page.keyboard.up(' ')
+  expect(await view()).not.toBe(was); expect(await tool()).toBe('Line')
+  expect(errors).toEqual([]); await app.close()
+})
