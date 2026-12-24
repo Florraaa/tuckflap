@@ -323,3 +323,18 @@ test.each(['mirror-x', 'mirror-y', 'rotate'] as const)('%s keeps seals and neste
   const l = (dx: number, dy: number, k: number) => ([[0, 0], [100, 0], [100, 20], [20, 20], [20, 100], [0, 100]] as Pt[]).map(([x, y]): Pt => [dx + k * x, dy + k * y]).map((p, i, a) => line('cut', p, a[(i + 1) % 6])), nested = { ...emptyDoc(), segs: [...l(0, 0, 1), ...l(130, 130, -1)] }
   const s = run(flip(nested, buildSheet(nested), new Set(nested.segs.map(x => x.id)), way)).sheet; expect([s.parts.length, s.loose.length, s.faces.map(f => Math.round(f.area))]).toEqual([2, 0, [3600, 3600]])
 })
+
+test('closing gaps still mends loose corners next to a fold', () => {
+  const doc = { ...emptyDoc(), segs: [line('cut', [0, 0], [50, 0]), line('cut', [50.07, 0.08], [100, 0]), line('cut', [100, 0], [100, 60]), line('cut', [100, 60], [0, 60]), line('cut', [0, 60], [0, 0]), line('valley', [50, 0], [50, 60])] }, s = buildSheet({ ...doc, segs: closeGaps(doc.segs) })
+  expect([s.faces.length, s.loose.length, s.idle.length]).toEqual([2, 0, 0])
+})
+
+test('a page border around a card with a window on its fold leaves the card a part', () => {
+  const card = [...box(0, 0, 100, 60), line('valley', [50, 0], [50, 60]), ...box(40, 20, 60, 40)], { sheet } = run({ ...emptyDoc(), segs: [...box(-50, -45, 150, 105), ...card] })
+  expect(sheet.parts.map(p => p.faces.map(f => sheet.faces[f].area))).toEqual([[2800, 2800]])
+})
+
+test('the label of a frame stays on its rim when the template grows', () => {
+  const made = template('tray'), [x, y] = made.marks.find(m => m.type === 'base')!.at, frame = [...plate('add', [x, y], 90, 70), ...plate('add', [x, y], 70, 50)], doc = { ...made, segs: [...made.segs, ...frame], marks: [...made.marks, mark('add', [x - 40, y], { material: 'Foam', t: 3 })] }
+  const p = run(carry(doc, made, template('tray', { block: [200, 160, 30] }))!).plan.layers.patches; expect(p.map(p => [p.material.name, p.holes.length])).toEqual([['Foam', 1]])
+})

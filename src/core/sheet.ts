@@ -1,5 +1,5 @@
 import { material, type Material } from './materials'
-import { bounds, dist, flatten, isBoard, isFold, newId, type Doc, type Kind, type Mark, type Pt, type Seg } from './types'
+import { bounds, dist, flatten, isBoard, isFold, lerp, newId, type Doc, type Kind, type Mark, type Pt, type Seg } from './types'
 
 /** Lines closer than this are treated as touching (mm). */
 export const SNAP = 0.1
@@ -136,11 +136,10 @@ export function buildSheet(doc: Doc): Sheet {
   const poly = (l: number[]) => l.map(i => pts[i])
   const within = (p: Pt, f: Face) => inLoop(p, poly(f.loop)) && !f.holes.some(h => inLoop(p, poly(h)))
 
-  const hinges: Hinge[] = [], rim: number[] = [], group = faces.map(f => f.id), neighbours: [number, number][] = []
+  const hinges: Hinge[] = [], group = faces.map(f => f.id), neighbours: [number, number][] = []
   const find = (i: number): number => (group[i] === i ? i : (group[i] = find(group[i])))
   edges.forEach((e, i) => {
     const a = faceOf[2 * i], b = faceOf[2 * i + 1]
-    if (a !== b && (a < 0 || b < 0)) rim.push(Math.max(a, b))
     if (a < 0 || b < 0 || a === b) return
     if (e.seg.kind === 'cut') return void neighbours.push([a, b])
     hinges.push({ a, b, u: e.u, v: e.v, seg: e.seg })
@@ -159,10 +158,10 @@ export function buildSheet(doc: Doc): Sheet {
     if (m.type === 'board') boards.set(find(f), m)
   }
 
-  // A fold that only runs on through a window does not make the waste inside it a part
-  const open = new Set(rim.map(find)), along = new Map<number, Set<number>>()
-  for (const h of hinges) along.set(h.seg.id, (along.get(h.seg.id) ?? new Set()).add(find(h.a)))
-  const folded = new Set(hinges.filter(h => open.has(find(h.a)) || along.get(h.seg.id)!.size === 1).map(h => find(h.a)))
+  // A fold that only runs on through a window does not make the waste inside it a part: the panels around it have the fold on both sides of it
+  const along = new Map<number, { g: number; t: number }[]>()
+  for (const h of hinges) along.set(h.seg.id, [...(along.get(h.seg.id) ?? []), { g: find(h.a), t: project(lerp(pts[h.u], pts[h.v], 0.5), h.seg.p, h.seg.q)[0] }])
+  const folded = new Set([...along.values()].flatMap(l => l.filter(x => !l.some(a => a.g !== x.g && a.t < x.t && l.some(b => b.g === a.g && b.t > x.t))).map(x => x.g)))
   const offcut = (g: number) => !folded.has(g) && ![...bases.keys()].some(b => find(b) === g) &&
     (nested.has(g) || neighbours.some(([a, b]) => (find(a) === g && folded.has(find(b))) || (find(b) === g && folded.has(find(a)))))
   const parts: Part[] = []
@@ -214,8 +213,8 @@ export function closeGaps(segs: Seg[], reach = 1): Seg[] {
   const out = segs.map(s => ({ ...s }))
   const ends = out.flatMap(s => [{ s, k: 'p' as const }, { s, k: 'q' as const }])
   for (const e of ends) {
-    const p = e.s[e.k], rests = (o: Seg) => flatten(o).some((q, i, f) => i > 0 && project(p, f[i - 1], q)[1] < SNAP)
-    if (!ends.some(o => o.s !== e.s && dist(p, o.s[o.k]) < SNAP) && out.some(o => o !== e.s && rests(o))) continue // already on a line: nothing to close
+    const p = e.s[e.k], own = segs[out.indexOf(e.s)]
+    if (segs.some(o => o !== own && dist(p, o.p) > reach && dist(p, o.q) > reach && flatten(o).some((q, i, f) => i > 0 && project(p, f[i - 1], q)[1] < SNAP))) continue // already rests on a line, away from its corners
     const near = ends.filter(o => o.s !== e.s).map(o => o.s[o.k]).filter(q => dist(p, q) < reach).sort((a, b) => dist(p, a) - dist(p, b))[0]
     if (near) { if (dist(near, e.s[e.k === 'p' ? 'q' : 'p']) > reach) e.s[e.k] = near; continue }
     for (const o of out) if (o !== e.s && !o.c) {
