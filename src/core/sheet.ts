@@ -201,7 +201,8 @@ export function closeGaps(segs: Seg[], reach = 1): Seg[] {
   const out = segs.map(s => ({ ...s }))
   const ends = out.flatMap(s => [{ s, k: 'p' as const }, { s, k: 'q' as const }])
   for (const e of ends) {
-    const p = e.s[e.k]
+    const p = e.s[e.k], rests = (o: Seg) => flatten(o).some((q, i, f) => i > 0 && project(p, f[i - 1], q)[1] < SNAP)
+    if (!ends.some(o => o.s !== e.s && dist(p, o.s[o.k]) < SNAP) && out.some(o => o !== e.s && rests(o))) continue // already on a line: nothing to close
     const near = ends.filter(o => o.s !== e.s).map(o => o.s[o.k]).filter(q => dist(p, q) < reach).sort((a, b) => dist(p, a) - dist(p, b))[0]
     if (near) { if (dist(near, e.s[e.k === 'p' ? 'q' : 'p']) > reach) e.s[e.k] = near; continue }
     for (const o of out) if (o !== e.s && !o.c) {

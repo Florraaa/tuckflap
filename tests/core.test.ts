@@ -206,3 +206,8 @@ test('pieces stuck on top of each other keep their own labels', () => {
   expect(on('foam', 'magnet')).toEqual([[], ['Foam 40', 'Magnet 10']]); expect(on('magnet', 'foam')).toEqual([[], ['Magnet 10', 'Foam 40']]); expect(on('film', 'foam', 'magnet')).toEqual([[], ['Clear film 60', 'Foam 40', 'Magnet 10']])
   const cross = { ...emptyDoc(), segs: box(0, 0, 200, 100) }; put(cross, 'ribbon', [100, 50]); put(cross, 'dstape', [100, 50], true); expect(tell(cross)).toEqual([[], ['Ribbon 80', 'Double-sided tape 8']])
 })
+
+test('closing gaps leaves two creases drawn close together alone', () => {
+  const segs = [...box(0, 0, 100, 50), line('valley', [60, 0], [60, 50]), line('valley', [60.8, 0], [60.8, 50])]
+  expect(closeGaps(segs)).toEqual(segs)
+})
