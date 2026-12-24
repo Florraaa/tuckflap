@@ -42,11 +42,11 @@ export function classify(color: string, dash: number[], layer: string): { role: 
 }
 
 /** Pull the known words out of a label; what is left over is the material name. */
-function details(text: string): { t?: number; side?: 'inside' | 'outside'; step?: number; grain?: number; material?: string } {
+function details(text: string, sided = true): { t?: number; side?: 'inside' | 'outside'; step?: number; grain?: number; material?: string } {
   const out: ReturnType<typeof details> = {}
   const take = (re: RegExp, f: (m: RegExpMatchArray) => void) => { const m = text.match(re); if (m) { f(m); text = text.replace(re, ' ') } }
   take(/\bGRAIN\s*(-?\d+(?:\.\d+)?)\s*°?/i, m => (out.grain = +m[1])); take(/#\s*(\d+)/, m => (out.step = +m[1]))
-  take(/(\d+(?:\.\d+)?)\s*mm\b/i, m => { if (+m[1] > 0) out.t = +m[1] }); take(/\b(INSIDE|OUTSIDE)\b/i, m => (out.side = m[1].toLowerCase() as 'inside'))
+  take(/(\d+(?:\.\d+)?)\s*mm\b/i, m => { if (+m[1] > 0) out.t = +m[1] }); if (sided) take(/\b(INSIDE|OUTSIDE)\b(?!.*\b(?:INSIDE|OUTSIDE)\b)/i, m => (out.side = m[1].toLowerCase() as 'inside'))
   const rest = text.replace(/\s+/g, ' ').trim()
   if (rest) out.material = material(rest).name
   return out
@@ -104,7 +104,7 @@ export function interpret(raw: Raw, roles: Record<string, Role> = {}): Reading {
     } else if ((m = t.match(/^TEAR(?:\s*#\s*(\d+))?$/))) doc.marks.push({ id: newId(), type: 'tear', at, ...(m[1] && { step: +m[1] }) })
     else if ((m = t.match(/^NAME\s+(.+)$/))) doc.marks.push({ id: newId(), type: 'name', at, text: m[1] })
     else if ((m = t.match(/^(ADD|PEEL)((?:\s.*)?)$/))) doc.marks.push({ id: newId(), type: m[1].toLowerCase() as 'add' | 'peel', at, ...details(m[2]) })
-    else if (/^BOARD\s+\d/i.test(t)) boards.push({ at, ...details(t.slice(5)) })
+    else if (/^BOARD\s+\d/i.test(t)) boards.push({ at, ...details(t.slice(5), false) })
     else if ((m = t.match(new RegExp(`^BLOCK\\s+${NUM}\\s*[x×]\\s*${NUM}\\s*[x×]\\s*${NUM}\\s*(?:mm)?(?:\\s*@\\s*${TRIPLE})?$`, 'i')))) {
       const size = triple(m)!
       if (size.every(v => v > 0)) { doc.block = size; hasBlock = true; if (m[4]) doc.blockPos = triple(m, 4)! }
@@ -135,7 +135,8 @@ export function markLabel(m: Mark): string {
     case 'tear': return join('TEAR', step)
     case 'name': return `NAME ${m.text}`
     case 'board': return board(m.t, m.material, m.grain)
-    default: return join(m.type.toUpperCase(), m.t !== undefined && `${num(m.t)} mm`, m.material, m.side?.toUpperCase(), step)
+    // The thickness is always written, so that a number in the material's own name is not taken for it
+    default: return join(m.type.toUpperCase(), (m.t !== undefined || m.material) && `${num(m.t ?? material(m.material).t)} mm`, m.material, m.side?.toUpperCase(), step)
   }
 }
 export const boardLabel = (d: Doc) => board(d.board, d.material, d.grain)

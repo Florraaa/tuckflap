@@ -5,6 +5,7 @@ import { expect, test } from 'vitest'
 import { plate } from '../src/core/extras'
 import { inspect, plan as planOf } from '../src/core/fold'
 import { classify, interpret } from '../src/core/interpret'
+import { addMaterial } from '../src/core/materials'
 import { readPdf } from '../src/core/pdf-read'
 import { unprintable, writePdf } from '../src/core/pdf-write'
 import { buildSheet } from '../src/core/sheet'
@@ -111,4 +112,11 @@ test('hidden layers are skipped, text included, and a turned page is read as sho
   const raw = await read(await pdf.save()); expect(raw.texts.map(t => t.text)).toEqual(['BOARD 2 mm']); expect(raw.strokes.length).toBe(1)
   const x = (r: typeof raw) => Math.round((Math.min(...r.strokes[0].pieces[0].map(q => q[0])) * 72) / 25.4); expect(x(raw)).toBe(10)
   p.setRotation(degrees(180)); const turned = await read(await pdf.save()); expect(x(turned)).toBe(210); expect(turned.texts[0].at[0]).toBeCloseTo((300 * 25.4) / 72 - raw.texts[0].at[0])
+})
+
+test('material names may hold a size or a side', async () => {
+  const doc = { ...TEMPLATES[5].make({ block: [100, 80, 30], board: 1.5, clearance: 1, insert: 0 }), material: 'Inside liner' }, at = doc.marks.find(m => m.type === 'base')!.at
+  addMaterial({ name: 'Greyboard 1.5 mm', t: 1.8, color: '#a9a9a4', density: 630, use: 'board' })
+  doc.segs.push(...plate('add', at, 40, 20)); doc.marks.push({ id: newId(), type: 'add', at: [at[0], at[1] + 5], material: 'Greyboard 1.5 mm', side: 'outside' })
+  const back = interpret(await read(await writePdf(doc, 'x'))).doc; expect(back.material).toBe('Inside liner'); expect(back.marks.find(m => m.type === 'add')).toMatchObject({ material: 'Greyboard 1.5 mm', t: 1.8, side: 'outside' })
 })
