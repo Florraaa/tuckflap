@@ -195,3 +195,11 @@ test.concurrent('answers about another house style leave the app’s own files a
   for (const f of [join(dir, 'house.pdf'), own]) { await answer(f); await menu('open'); await page.waitForTimeout(500); expect(await page.getByLabel('Meaning of #000000 line').inputValue()).toBe('cut'); expect(await side(page)).not.toContain('edge to edge') }
   expect(errors).toEqual([]); await app.close()
 })
+
+test.concurrent('the chosen material survives a blank sheet and a file that names none', opts, async () => {
+  const { app, page, errors, menu, answer } = await start(), pick = page.locator('aside .pick select').first()
+  await page.locator('dialog.new .pick select').selectOption('Greyboard'); await page.click('dialog >> text=Blank sheet'); expect(await pick.inputValue()).toBe('Greyboard')
+  const f = join(dir, 'bare.svg'); writeFileSync(f, '<svg xmlns="http://www.w3.org/2000/svg" width="100mm" height="50mm" viewBox="0 0 100 50"><rect width="100" height="50" fill="none" stroke="#000"/></svg>'); await answer(f); await menu('open'); await page.locator('text=Watching file').waitFor()
+  expect(await pick.inputValue()).toBe('Greyboard'); expect(await page.getByLabel('Board thickness').inputValue()).toBe('2')
+  expect(errors).toEqual([]); await app.close()
+})

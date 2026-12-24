@@ -279,7 +279,7 @@ function NewDialog() {
         <div className="grow" />
         {draft && <button className="wide" onClick={() => { const { doc, name, foreign } = draft; load(doc, { name, foreign, dirty: true }) }}>Recover “{draft.name}”</button>}
         <button className="wide" onClick={() => { set({ dialog: null }); run('open') }}>Open a PDF, AI, SVG or DXF…</button>
-        <button className="wide" onClick={() => go(() => { load({ ...emptyDoc(), block: spec.block, board: spec.board }, { name: 'Untitled box', tool: 'line' }); void window.desk?.watch(null) })}>Blank sheet</button></div>
+        <button className="wide" onClick={() => go(() => { load({ ...emptyDoc(), block: spec.block, board: spec.board, material: spec.material ?? 'E-flute' }, { name: 'Untitled box', tool: 'line' }); void window.desk?.watch(null) })}>Blank sheet</button></div>
       <div className="right"><div className="cards">{TEMPLATES.map(t => <button key={t.id} className={id === t.id ? 'on' : ''} aria-pressed={id === t.id} onClick={() => setId(t.id)} onDoubleClick={make}><Thumb id={t.id} spec={spec} /><b>{t.name}</b><span>{t.note}</span></button>)}</div>
         <footer>{!first && <button onClick={() => set({ dialog: null })}>Cancel</button>}<button className="primary" onClick={make}>Create box</button></footer></div>
     </dialog>

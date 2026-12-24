@@ -40,7 +40,7 @@ async function parse(file: string): Promise<{ raw: Raw; ours: boolean; rules: bo
 /** Give meaning to a file's lines. Values the file does not state keep what is on screen. */
 function understand(raw: Raw, roles: Record<string, Role>) {
   const r = interpret(raw, roles), now = get().doc
-  if (!r.hasBoard) r.doc.board = now.board
+  if (!r.hasBoard) Object.assign(r.doc, { board: now.board, material: now.material, grain: now.grain })
   if (!r.hasBlock) { r.doc.block = now.block; r.doc.blockPos = now.blockPos }
   const notes = r.hasBlock ? r.warnings : [...r.warnings, 'No block size in this file. Set one under Board and block, then turn on Block to check the fit.']
   return { doc: r.doc, hasBlock: r.hasBlock, patch: { raw, roles, styles: r.styles, notes } }
