@@ -3,7 +3,7 @@ import { describe, expect, test } from 'vitest'
 import { inspect, lift, plan as planOf, pose } from '../src/core/fold'
 import { buildSheet, closeGaps, splitAtCrossings } from '../src/core/sheet'
 import { carry, follows } from '../src/core/carry'
-import { ITEMS, coverPanel, punch, shape } from '../src/core/extras'
+import { ITEMS, clearOfHoles, coverPanel, punch, shape } from '../src/core/extras'
 import { TEMPLATES, type Spec } from '../src/core/templates'
 import { bounds, dist, emptyDoc, newId, type Doc, type Kind, type Mark, type Pt } from '../src/core/types'
 
@@ -184,4 +184,17 @@ test('a tear strip leaves the openings it meets alone', () => {
   let sheet = buildSheet(doc); doc.segs = punch(doc.segs, sheet, shape(doc, sheet, { id: 'window', w: 40, h: 20, turned: false, side: 'inside' }, at).cut[0]); sheet = buildSheet(doc)
   const strip = shape(doc, sheet, { id: 'tear', w: 0, h: 8, turned: false, side: 'inside' }, [80, 25]); doc.segs.push(...strip.segs); doc.marks.push(...strip.marks)
   const after = run(doc); expect(after.sheet.parts.length).toBe(1); expect(after.report.clashes).toEqual([]); expect(strip.segs.length).toBe(4)
+})
+
+test.each(['window', 'hole', 'slot', 'hang', 'handle'])('a %s in the middle of any base panel makes no extra part and keeps the assembly', id => {
+  const item = ITEMS.find(i => i.id === id)!
+  for (const t of TEMPLATES) {
+    const doc = t.make(SPEC), before = run(doc)
+    for (const m of doc.marks.filter(m => m.type === 'base')) {
+      const cut = shape(doc, before.sheet, { id, w: item.w, h: item.h, turned: false, side: 'inside' }, m.at).cut
+      let segs = doc.segs; for (const c of cut) segs = punch(segs, buildSheet({ ...doc, segs }), c)
+      const after = run({ ...doc, segs, marks: clearOfHoles(doc.marks, before.sheet, cut) })
+      expect([t.id, after.sheet.parts.map(p => p.mark?.pos), after.plan.stages.length, after.report.clashes.length]).toEqual([t.id, before.sheet.parts.map(p => p.mark?.pos), before.plan.stages.length, before.report.clashes.length])
+    }
+  }
 })

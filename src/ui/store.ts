@@ -1,6 +1,6 @@
 import { useSyncExternalStore } from 'react'
 import { carry, follows } from '../core/carry'
-import { ITEMS, coverPanel, punch, shape, type Placing } from '../core/extras'
+import { ITEMS, clearOfHoles, coverPanel, punch, shape, type Placing } from '../core/extras'
 import { inspect, plan as planOf, type Plan, type Report } from '../core/fold'
 import { outlines, type Patch } from '../core/layers'
 import { MATERIALS, addMaterial, type Material } from '../core/materials'
@@ -223,7 +223,7 @@ export function place(at: Pt, more = false) {
     if (m.type === 'tear' || m.type === 'add' || m.type === 'peel' || Math.abs(off) > placing.h / 2 + 1) return m
     const f = faceAt(sheet, m.at)
     return f && f === faceAt(sheet, at) ? { ...m, at: [placing.h / 2 + 4, -placing.h / 2 - 4].map((d): Pt => (k ? [m.at[0], at[1] + d] : [at[0] + d, m.at[1]])).find(p => faceAt(sheet, p) === f) ?? m.at } : m
-  }) : doc.marks
+  }) : clearOfHoles(doc.marks, sheet, r.cut)
   commit({ ...doc, segs: [...segs, ...extra], marks: [...old, ...(item.id === 'seal' ? marks : clearLabel(marks, extra))] }, { sel: new Set(marks.some(m => m.type !== 'tear') ? [...extra, ...marks].map(x => x.id) : []), face: -1, ...(!more && { tool: 'select' }) })
 }
 export function cover(face: number, kind: 'add' | 'peel', margin: number, mark: Partial<Mark>) {

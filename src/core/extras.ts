@@ -49,6 +49,21 @@ export function punch(segs: Seg[], sheet: Sheet, shape: Seg[]): Seg[] {
   return [...kept, ...shape.flatMap(s => pieces(s, cuts(s, board.filter(b => b.kind === 'cut'))).filter(p => faceAt(sheet, middle(p))))]
 }
 
+/** Labels that a new hole would swallow move just outside it, still on their own panel: a BASE left in the waste would make it a part. */
+export function clearOfHoles(marks: Mark[], sheet: Sheet, holes: Seg[][]): Mark[] {
+  const loops = holes.map(h => h.flatMap(s => flatten(s).slice(0, -1)))
+  return marks.map(m => {
+    const f = m.type === 'add' || m.type === 'peel' || !loops.some(l => inLoop(m.at, l)) ? undefined : faceAt(sheet, m.at)
+    if (!f) return m
+    for (const d of [4, 1, 0.3]) {
+      const spots = loops.flatMap(l => l.flatMap((p, i) => { const q = l[(i + 1) % l.length], len = dist(p, q) || 1, n: Pt = [(-(q[1] - p[1]) / len) * d, ((q[0] - p[0]) / len) * d], steps = Math.ceil(len / 2); return Array.from({ length: steps }, (_, k) => lerp(p, q, (k + 0.5) / steps)).flatMap((c): Pt[] => [[c[0] + n[0], c[1] + n[1]], [c[0] - n[0], c[1] - n[1]]]) }))
+      const at = spots.filter(p => faceAt(sheet, p) === f && !loops.some(l => inLoop(p, l))).sort((a, b) => dist(a, m.at) - dist(b, m.at))[0]
+      if (at) return { ...m, at }
+    }
+    return m
+  })
+}
+
 /** Move every side of a closed outline inwards. */
 export function inset(loop: Pt[], d: number): Pt[] {
   const l = loop.filter((p, i) => { const a = loop[(i - 1 + loop.length) % loop.length], b = loop[(i + 1) % loop.length]; return dist(p, b) > 0.01 && project(p, a, b)[1] > 0.005 })
