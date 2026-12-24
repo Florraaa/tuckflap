@@ -203,3 +203,15 @@ test.concurrent('the chosen material survives a blank sheet and a file that name
   expect(await pick.inputValue()).toBe('Greyboard'); expect(await page.getByLabel('Board thickness').inputValue()).toBe('2')
   expect(errors).toEqual([]); await app.close()
 })
+
+test.concurrent('saving never replaces another app’s version unasked, or claims a file it could not write', opts, async () => {
+  const { app, page, errors, menu, answer, confirm } = await start(), file = join(dir, 'shared.pdf'), title = () => page.locator('.doc b').innerText()
+  await page.click('text=Create box'); await answer(file); await menu('save'); await toast(page, /Saved shared/); await page.locator('text=Watching file').waitFor()
+  await answer('/nonexistent-dir/other.pdf'); await menu('save-as'); await toast(page, /Could not save/); expect(await title()).toBe('shared')
+  // A change on disk leaves the New Box window and its numbers alone
+  await menu('new'); await page.locator('dialog.new').getByLabel('Height').fill('77'); await page.waitForTimeout(1600); const pdf = await PDFDocument.load(readFileSync(file)); pdf.setCreator('Adobe Illustrator'); writeFileSync(file, await pdf.save()); await toast(page, /Reloaded/)
+  expect(await page.locator('dialog.new').getByLabel('Height').inputValue()).toBe('77'); await page.click('dialog >> text=Cancel')
+  await answer(join(dir, 'shared2.pdf')); await menu('save-as'); await toast(page, /Saved shared2/); await menu('mirror-x'); await page.waitForTimeout(1600)
+  const theirs = Buffer.from(await pdf.save()); writeFileSync(join(dir, 'shared2.pdf'), theirs); await page.locator('text=Keep mine').waitFor(); await confirm(2); await menu('save'); await page.waitForTimeout(400); expect(readFileSync(join(dir, 'shared2.pdf')).equals(theirs)).toBe(true)
+  expect(errors).toEqual([]); await app.close()
+})

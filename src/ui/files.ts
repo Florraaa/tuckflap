@@ -76,9 +76,9 @@ export async function reload(tries = 4): Promise<void> {
   try {
     const { raw, ours, rules } = await parse(file)
     if (get().session !== session) return
-    if (get().doc !== seen) return set({ stale: true }) // edited while the file was being read
+    if (get().doc !== seen) return set({ stale: true, foreign: true }) // edited while the file was being read
     const { doc, patch } = understand(raw, { ...answers(rules), ...get().roles })
-    load(doc, { ...patch, file, name: base(file), foreign: !ours, fit, ...foldedAs() })
+    load(doc, { ...patch, file, name: base(file), foreign: !ours, fit, dialog: get().dialog, ...foldedAs() })
     toast('Reloaded from disk.')
   } catch (e) {
     // The other app may still be writing
@@ -97,7 +97,6 @@ export function setRole(key: string, role: Role) {
   load(doc, { ...patch, file: s.file, name: s.name, foreign: s.foreign, fit: s.fit, dirty: true, ...foldedAs() })
 }
 
-const bytes = () => { const s = get(); return writePdf(s.doc, s.name, stage.snapshots()) }
 export async function save(as = false): Promise<boolean> {
   const s = get()
   if (!s.doc.segs.length) { toast('Draw something first.', true); return false }
@@ -110,14 +109,13 @@ export async function save(as = false): Promise<boolean> {
   file ??= await desk().chooseSave(s.file && !as ? `${s.name} dieline.pdf` : `${s.name}.pdf`, 'pdf')
   if (!file) return false
   try {
-    set({ name: base(file) })
-    const { doc, session } = get(), data = await bytes()
+    const { doc, session } = get(), data = await writePdf(doc, base(file), stage.snapshots())
     ownWrite = Date.now()
     await desk().write(file, data)
     ownWrite = Date.now()
     if (get().session !== session) return true // another drawing was opened meanwhile
     // Edits made while the file was being written stay marked as unsaved
-    set({ file, foreign: false, stale: false, roles: {}, dirty: get().doc !== doc })
+    set({ file, name: base(file), foreign: false, stale: false, roles: {}, dirty: get().doc !== doc })
     if (!get().dirty) dropDraft()
     await desk().watch(file)
     const odd = unprintable(doc)
@@ -157,5 +155,5 @@ Object.assign(drawing, {
 })
 export function onChanged(file: string) {
   if (file !== get().file || Date.now() - ownWrite < 1500) return
-  get().dirty ? set({ stale: true }) : void reload()
+  get().dirty ? set({ stale: true, foreign: true }) : void reload() // the version on disk is now someone else's: ask before replacing it
 }
