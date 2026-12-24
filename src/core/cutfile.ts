@@ -1,7 +1,7 @@
 import type { Raw } from './interpret'
 import { blockLabel, boardLabel, foldLabel, markLabel } from './interpret'
 import type { Layers } from './layers'
-import { layOut } from './production'
+import { layOut, pieceFolds } from './production'
 import { buildSheet, chains, trimCuts } from './sheet'
 import { STYLE, bounds, flatten, isFold, lerp, segPoints, type Doc, type Pt, type Seg } from './types'
 
@@ -11,9 +11,9 @@ import { STYLE, bounds, flatten, isFold, lerp, segPoints, type Doc, type Pt, typ
  */
 interface CutLayer { name: string; color: string; aci: number; segs: Seg[] }
 function cutLayers(doc: Doc, layers: Layers): { list: CutLayer[]; notes: { text: string; at: Pt; size: number }[] } {
-  const lines = trimCuts(doc.segs, buildSheet(doc)), by = (f: (s: Seg) => boolean) => lines.filter(f), b = bounds(doc.segs.flatMap(s => [s.p, s.q])), extra = layOut(doc, layers.patches, Math.max(b.w, 200)), drop = b.y0 - 25
+  const sheet = buildSheet(doc), lines = trimCuts(doc.segs, sheet), loose = pieceFolds(sheet, layers), by = (f: (s: Seg) => boolean) => lines.filter(f), b = bounds(doc.segs.flatMap(s => [s.p, s.q])), extra = layOut(doc, layers.patches, Math.max(b.w, 200)), drop = b.y0 - 25
   const put = (s: Seg): Seg => { const f = (p: Pt): Pt => [p[0] + b.x0, p[1] + drop]; return { ...s, kind: 'cut', p: f(s.p), q: f(s.q), ...(s.c && { c: s.c.map(f) as [Pt, Pt] }) } }
-  const fold = (kind: Seg['kind'], method?: Seg['method']) => by(s => s.kind === kind && s.method === method)
+  const fold = (kind: Seg['kind'], method?: Seg['method']) => by(s => s.kind === kind && s.method === method && !loose.has(s.id))
   const list: CutLayer[] = [
     { name: 'CUT', color: STYLE.cut.color, aci: 7, segs: by(s => s.kind === 'cut') },
     { name: 'CREASE_VALLEY', color: STYLE.valley.color, aci: 5, segs: fold('valley') }, { name: 'CREASE_MOUNTAIN', color: STYLE.mountain.color, aci: 1, segs: fold('mountain') },
@@ -22,6 +22,7 @@ function cutLayers(doc: Doc, layers: Layers): { list: CutLayer[]; notes: { text:
     { name: 'PERF', color: STYLE.perf.color, aci: 3, segs: by(s => s.kind === 'perf') },
     { name: 'PEEL', color: STYLE.peel.color, aci: 6, segs: by(s => s.kind === 'peel') },
     { name: 'PLACEMENT', color: STYLE.add.color, aci: 30, segs: by(s => s.kind === 'add') },
+    ...(['valley', 'mountain'] as const).map(k => ({ name: `PLACEMENT_${k.toUpperCase()}`, color: STYLE[k].color, aci: 32, segs: by(s => s.kind === k && loose.has(s.id)) })),
   ]
   for (const e of extra) {
     const name = `EXTRA_${e.patch.material.name.toUpperCase().replace(/[^A-Z0-9]+/g, '_')}`, had = list.find(l => l.name === name), segs = e.segs.map(put)
@@ -64,7 +65,7 @@ export function writeDxf(doc: Doc, layers: Layers): string {
 export function writeSvg(doc: Doc, layers: Layers): string {
   const { list, notes } = cutLayers(doc, layers), b = bounds([...list.flatMap(l => l.segs.flatMap(s => [s.p, s.q])), ...notes.map(t => t.at)]), m = 10, n = (v: number) => +v.toFixed(4), at = (p: Pt) => `${n(p[0] - b.x0 + m)} ${n(b.y1 - p[1] + m)}`, esc = (s: string) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;')
   const d = (c: Seg[]) => `M${at(c[0].p)}${c.map(s => (s.c ? `C${at(s.c[0])} ${at(s.c[1])} ${at(s.q)}` : `L${at(s.q)}`)).join('')}${c.length > 2 && Math.hypot(c[0].p[0] - c[c.length - 1].q[0], c[0].p[1] - c[c.length - 1].q[1]) < 0.01 ? 'Z' : ''}`
-  const dash = (name: string) => (Object.entries({ CREASE_VALLEY: 'valley', CREASE_MOUNTAIN: 'mountain', HALFCUT_VALLEY: 'valley', HALFCUT_MOUNTAIN: 'mountain', VGROOVE_VALLEY: 'valley', VGROOVE_MOUNTAIN: 'mountain', PERF: 'perf', PEEL: 'peel', PLACEMENT: 'add' }) as [string, Seg['kind']][]).find(([k]) => k === name)?.[1]
+  const dash = (name: string) => (Object.entries({ CREASE_VALLEY: 'valley', CREASE_MOUNTAIN: 'mountain', HALFCUT_VALLEY: 'valley', HALFCUT_MOUNTAIN: 'mountain', VGROOVE_VALLEY: 'valley', VGROOVE_MOUNTAIN: 'mountain', PLACEMENT_VALLEY: 'valley', PLACEMENT_MOUNTAIN: 'mountain', PERF: 'perf', PEEL: 'peel', PLACEMENT: 'add' }) as [string, Seg['kind']][]).find(([k]) => k === name)?.[1]
   return `<svg xmlns="http://www.w3.org/2000/svg" width="${n(b.w + 2 * m)}mm" height="${n(b.h + 2 * m)}mm" viewBox="0 0 ${n(b.w + 2 * m)} ${n(b.h + 2 * m)}">\n${list.map(l => { const k = dash(l.name); return `<g id="${l.name}" fill="none" stroke="${l.color}" stroke-width="0.25"${k ? ` stroke-dasharray="${STYLE[k].dash.join(' ')}"` : ''}>${(k && l.name !== 'PEEL' && l.name !== 'PLACEMENT' ? l.segs.map(s => [s]) : chains(l.segs)).map(c => `<path d="${d(c)}"/>`).join('')}</g>` }).join('\n')}\n<g id="NOTES" font-family="Helvetica, Arial, sans-serif" text-anchor="middle" fill="#444">${notes.map(t => `<text x="${n(t.at[0] - b.x0 + m)}" y="${n(b.y1 - t.at[1] + m + t.size * 0.35)}" font-size="${t.size}">${esc(t.text)}</text>`).join('')}</g>\n</svg>\n`
 }
 

@@ -102,6 +102,6 @@ Units are read from the file, or taken as millimetres. The app writes these laye
 | `CREASE_VALLEY`, `CREASE_MOUNTAIN` | Crease |
 | `HALFCUT_...`, `VGROOVE_...` | Part-way |
 | `PEEL` | Half way, then strip by hand |
-| `PLACEMENT` | **No.** It shows where pieces are stuck on. |
+| `PLACEMENT`, `PLACEMENT_VALLEY`, `PLACEMENT_MOUNTAIN` | **No.** They show where pieces are stuck on, and where a piece such as a seal folds over an edge. |
 | `EXTRA_...` | The pieces themselves, laid out below the board, one layer per material |
 | `NOTES` | No |

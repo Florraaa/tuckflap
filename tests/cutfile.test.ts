@@ -52,3 +52,11 @@ test('a fold drawn over a cut is creased, not cut', () => {
   expect(on('CUT')).toEqual([[50, 60]]); expect(on('CREASE_VALLEY')).toEqual([[0, 50]]); expect(production(doc, sheet, layers).cut).toBeCloseTo(60 + 60 + 50 + 60 + 60 + 60 + 10)
   for (const t of TEMPLATES) { const d = t.make({ block: [100, 80, 30], board: 1.5, clearance: 1, insert: 12 }); expect(trimCuts(d.segs, buildSheet(d))).toEqual(d.segs) }
 })
+
+test("a seal's fold is a position mark, not a crease in the board", () => {
+  const doc = box(), sheet = buildSheet(doc), seal = shape(doc, sheet, { id: 'seal', w: 20, h: 40, turned: false, side: 'outside' }, [55, -31]), layers = (d: Doc) => planOf(d, buildSheet(d)).layers
+  const plain = production(doc, sheet, layers(doc)).fold; doc.segs.push(...seal.segs.map(s => (s.kind === 'valley' ? { ...s, step: 8 } : s))); doc.marks.push(...seal.marks)
+  const raw = readDxf(writeDxf(doc, layers(doc))), count = (l: string) => raw.strokes.filter(s => s.layer === l).length
+  expect(count('CREASE_VALLEY')).toBe(box().segs.filter(s => s.kind === 'valley').length); expect(count('PLACEMENT_VALLEY')).toBe(1); expect(production(doc, buildSheet(doc), layers(doc)).fold).toBeCloseTo(plain)
+  expect(tell(interpret(raw).doc)).toEqual(tell(doc)); expect(writeSvg(doc, layers(doc))).toContain('id="PLACEMENT_VALLEY"')
+})
