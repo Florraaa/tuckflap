@@ -4,6 +4,7 @@ import { ITEMS, clearOfHoles, coverPanel, punch, shape, type Placing } from '../
 import { inspect, plan as planOf, type Plan, type Report } from '../core/fold'
 import { outlines, type Patch } from '../core/layers'
 import { MATERIALS, addMaterial, type Material } from '../core/materials'
+import { flip } from '../core/mirror'
 import { production } from '../core/production'
 import type { Raw, Role, StyleRow } from '../core/interpret'
 import { buildSheet, closeGaps, faceAt, inLoop, splitAtCrossings, wholeFolds, type Sheet } from '../core/sheet'
@@ -157,11 +158,6 @@ function paste(from: typeof clip) {
 
 /** Selection, or the whole drawing when nothing is selected. */
 const target = () => (state.sel.size ? state.sel : new Set([...state.doc.segs, ...state.doc.marks].map(x => x.id)))
-function transform(f: (c: Pt) => (p: Pt) => Pt) {
-  const ids = target(), pts = [...state.doc.segs.filter(s => ids.has(s.id)).flatMap(segPoints), ...state.doc.marks.filter(m => ids.has(m.id)).map(m => m.at)]
-  if (!pts.length) return
-  const b = bounds(pts); commit(mapSelected(state.doc, ids, f([b.cx, b.cy])))
-}
 export function scaleAll(k: number) { if (k > 0 && isFinite(k)) commit({ ...state.doc, segs: state.doc.segs.map(s => mapSeg(s, p => [p[0] * k, p[1] * k])), marks: state.doc.marks.map(m => ({ ...m, at: [m.at[0] * k, m.at[1] * k] })) }, { fit: state.fit + 1 }) }
 
 /** The corner shared by two selected straight lines, if there is one. */
@@ -275,7 +271,7 @@ export const drawing: Record<string, () => void> = {
   'select-all': () => set({ sel: new Set([...state.doc.segs, ...state.doc.marks].map(x => x.id)), tool: 'select', nodes: [] }),
   split: () => { const n = state.doc.segs.length, ids = target(), segs = splitAtCrossings(state.doc.segs, ids, newId); segs.length > n ? commit({ ...state.doc, segs }, { sel: new Set() }) : toast('Nothing crosses these lines.') },
   fillet: () => fillet(3),
-  'mirror-x': () => transform(c => p => [2 * c[0] - p[0], p[1]]), 'mirror-y': () => transform(c => p => [p[0], 2 * c[1] - p[1]]), rotate: () => transform(c => p => [c[0] - (p[1] - c[1]), c[1] + (p[0] - c[0])]),
+  ...Object.fromEntries((['mirror-x', 'mirror-y', 'rotate'] as const).map(k => [k, () => { const ids = target(); if (ids.size) commit(flip(state.doc, state.sheet, ids, k)) }])),
   swap: () => patchSegs(target(), s => (isFold(s.kind) ? { ...s, kind: s.kind === 'valley' ? 'mountain' : 'valley' } : s)),
   'close-gaps': () => { const own = state.doc.segs.filter(s => isBoard(s.kind)), segs = [...closeGaps(own), ...state.doc.segs.filter(s => !isBoard(s.kind))], was = state.sheet.loose.length; commit({ ...state.doc, segs }); const now = state.sheet.loose.length; toast(now < was ? `Closed ${was - now} open end${was - now > 1 ? 's' : ''}.` : 'No gaps under 1 mm were found.') },
   'compare-now': () => compare(state.doc, `${state.name}, as it was`), 'compare-off': () => set({ ghost: null }),

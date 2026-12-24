@@ -4,6 +4,7 @@ import { inspect, lift, plan as planOf, pose } from '../src/core/fold'
 import { buildSheet, closeGaps, splitAtCrossings, wholeFolds } from '../src/core/sheet'
 import { carry, follows } from '../src/core/carry'
 import { ITEMS, clearOfHoles, coverPanel, punch, shape } from '../src/core/extras'
+import { flip } from '../src/core/mirror'
 import { TEMPLATES, type Spec } from '../src/core/templates'
 import { bounds, dist, emptyDoc, newId, type Doc, type Kind, type Mark, type Pt } from '../src/core/types'
 
@@ -272,4 +273,12 @@ test('resizing a template keeps assembly settings, perforations and removed glue
   const next = template('lidbox', { block: [120, 80, 40] }), got = carry(doc, made, next)!, now = got.marks.filter(m => m.type === 'base')[1], plain = next.marks.filter(m => m.type === 'base')[1]
   expect([now.via, now.pos![2] - plain.pos![2], now.rot]).toEqual(['x', 20, plain.rot]); expect(got.segs.filter(s => s.kind === 'perf').length).toBe(1); expect(got.marks.length).toBe(next.marks.length - 1)
   expect(carry(made, made, next)).toEqual({ ...next, grain: undefined })
+})
+
+test.each(['mirror-x', 'mirror-y', 'rotate'] as const)('%s keeps every template closed round its block', way => {
+  for (const t of TEMPLATES) for (const insert of [0, 12]) {
+    const doc = { ...t.make({ ...SPEC, insert }), grain: 0 }, a = run(doc), all = new Set([...doc.segs, ...doc.marks].map(x => x.id)), next = flip(doc, a.sheet, all, way), b = run(next), size = (r: typeof a) => r.report.size.map(v => +v.toFixed(2)), c = (r: typeof a) => Object.values(r.report.clearance).map(v => (v === null ? null : +v.toFixed(2) + 0))
+    const [l, r, f, k, bot, top] = c(a), want = way === 'mirror-x' ? [r, l, f, k, bot, top] : way === 'mirror-y' ? [l, r, k, f, bot, top] : [k, f, l, r, bot, top], [w, d, h] = size(a)
+    expect([t.id, c(b), size(b), b.report.clashes.length, b.report.blockHits.length, next.grain]).toEqual([t.id, want, way === 'rotate' ? [d, w, h] : [w, d, h], 0, 0, way === 'rotate' ? 90 : 0])
+  }
 })
