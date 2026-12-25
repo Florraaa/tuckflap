@@ -4,7 +4,7 @@ import { inLine, inLoop, type Sheet } from './sheet'
 import { bounds, foldAngle, type Doc, type Method, type Pt, type V3 } from './types'
 
 /** A turning line, as walked from the base outwards. Parent on the left of u→v. */
-export interface Joint {
+interface Joint {
   hinge: number; patch: number; parent: number; child: number; u: Pt; v: Pt; sign: 1 | -1; angle: number; step: number
   /** Board around the fold: middle and thickness */
   mid: number; t: number; method?: Method
@@ -27,7 +27,7 @@ const TEAR_LAST = 1000
 export const plain = (name: string) => (/^[A-Z]+-/.test(name) ? name : name.toLowerCase())
 const list = (names: string[]) => (names.length < 2 ? names.join('') : `${names.slice(0, -1).join(', ')} and ${names.at(-1)}`)
 
-export function planFold(sheet: Sheet, layers: Layers): Plan {
+function planFold(sheet: Sheet, layers: Layers): Plan {
   const joints: Joint[] = [], used = new Set<number>()
   const around = sheet.faces.map(() => [] as number[])
   sheet.hinges.forEach((h, i) => { around[h.a].push(i); around[h.b].push(i) })
@@ -111,7 +111,7 @@ export function fitAdvice(low: number | null, high: number | null, room: number)
   return grow > 0.01 ? { grow } : { shift: (high - low) / 2 }
 }
 
-export interface Pose {
+interface Pose {
   /** One matrix per frame; sheet coordinates in, world out */
   frames: (Matrix4 | null)[]
   /** Current angle in degrees per joint */

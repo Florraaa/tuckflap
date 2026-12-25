@@ -1,7 +1,7 @@
 import earcut from 'earcut'
 import { material, type Material } from './materials'
 import { arrange, faceAt, inLoop, vertices, type Sheet } from './sheet'
-import { bounds, dist, flatten, isBoard, isFold, type Doc, type Mark, type Pt, type Seg } from './types'
+import { dist, flatten, isBoard, isFold, type Doc, type Mark, type Pt, type Seg } from './types'
 
 /** An outlined area on top of the board: something stuck on, or a layer peeled off. */
 export interface Patch {
@@ -13,7 +13,7 @@ export interface Patch {
   at: Pt; area: number
 }
 /** How an edge of a piece shows: hidden seam, bare rim (at folds), or rim with an outline. */
-export type EdgeLook = 0 | 1 | 2
+type EdgeLook = 0 | 1 | 2
 /** A flat slab that moves as one. z is measured from the middle of the board; + is the inside of the box. */
 export interface Piece {
   kind: 'board' | 'add' | 'chip'
@@ -25,7 +25,7 @@ export interface Piece {
 }
 /** A stretch of fold with the board (and anything stuck over it) that is there. */
 export interface Crease { a: number; b: number; p: Pt; q: Pt; z0: number; z1: number; skins: { patch: number; z0: number; z1: number }[] }
-export interface PatchHinge { patch: number; parent: number; child: number; p: Pt; q: Pt; seg: Seg; z0: number; z1: number }
+interface PatchHinge { patch: number; parent: number; child: number; p: Pt; q: Pt; seg: Seg; z0: number; z1: number }
 export interface Layers { patches: Patch[]; pieces: Piece[]; creases: Crease[]; hinges: PatchHinge[]; frames: number; /** Labels or outlines that belong to nothing */ stray: string[] }
 
 /** Follow lines end to end into closed outlines. Where outlines touch, the one drawn next to it wins. */
@@ -170,5 +170,3 @@ export function buildLayers(doc: Doc, sheet: Sheet): Layers {
   })
   return { patches, pieces, creases, hinges, frames, stray }
 }
-
-export const patchSize = (p: Patch) => bounds(p.outer)

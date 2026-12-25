@@ -10,11 +10,20 @@ From source:
 
 ```sh
 npm install
+npm run dev        # run Electron with Vite hot reload
 npm start          # build and run
+npm run check      # type-check source, tests and build configs
 npm run app        # rebuild the Mac app into release/
 npm test           # geometry, PDF and template tests
 npm run test:app   # drives the real app
 ```
+
+## Working on the code
+
+- `src/core/` holds the document model in `types.ts`. Follow a drawing through `sheet.ts` for panel geometry, `layers.ts` for materials and `fold.ts` for 3D placement and fit checks.
+- `src/ui/store.ts` manages editing and undo. `Sheet2D.tsx` handles drawing, `stage.ts` renders the 3D preview and `files.ts` coordinates opening and saving.
+- `electron/` handles native menus, file access and the preload bridge. Restart `npm run dev` after changes here.
+- `tests/` contains unit tests and Playwright tests. Run one suite with `npm test -- tests/core.test.ts`. The Electron tests use temporary profiles and write screenshots to `test-results/`.
 
 ## Three ways to work
 

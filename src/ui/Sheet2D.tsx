@@ -4,10 +4,17 @@ import { foldLabel, markLabel } from '../core/interpret'
 import { ITEMS, shape as shapeOf } from '../core/extras'
 import { material } from '../core/materials'
 import { crossing, faceAt, inLoop, project } from '../core/sheet'
-import { STYLE, bounds, dist, foldAngle, isFold, lerp, newId, segPoints, type Doc, type Mark, type Pt, type Seg } from '../core/types'
+import { KINDS, STYLE, bounds, dist, foldAngle, isFold, lerp, newId, segPoints, type Doc, type Mark, type Pt, type Seg } from '../core/types'
 import { baseCentre, commit, get, moveBy, moved as shifted, place as putDown, preview, remove, run, selectPatch, set, setKind, stretched, toggleMark, typing, use } from './store'
 
 interface View { k: number; x: number; y: number } // screen = (x + k·X, y − k·Y)
+
+function zoomAt(view: View, factor: number, x: number, y: number): View {
+  const k = Math.min(80, Math.max(0.1, view.k * factor))
+  const ratio = k / view.k
+  return { k, x: x - (x - view.x) * ratio, y: y - (y - view.y) * ratio }
+}
+
 const pathOf = (s: Seg) => (s.c ? `M${s.p}C${s.c[0]} ${s.c[1]} ${s.q}` : `M${s.p}L${s.q}`)
 
 /** Snap to line ends, middles and crossings, then to the grid. */
@@ -60,13 +67,19 @@ export function Sheet2D() {
     const wheel = (e: WheelEvent) => {
       e.preventDefault(); snug.current = false
       const r = el.getBoundingClientRect(), mx = e.clientX - r.left, my = e.clientY - r.top
-      setView(v => { if (!e.ctrlKey && !e.metaKey) return { ...v, x: v.x - e.deltaX, y: v.y - e.deltaY }; const k = Math.min(80, Math.max(0.1, v.k * Math.exp(-e.deltaY * 0.01))), f = k / v.k; return { k, x: mx - (mx - v.x) * f, y: my - (my - v.y) * f } })
+      setView(v => e.ctrlKey || e.metaKey
+        ? zoomAt(v, Math.exp(-e.deltaY * 0.01), mx, my)
+        : { ...v, x: v.x - e.deltaX, y: v.y - e.deltaY })
     }
     el.addEventListener('wheel', wheel, { passive: false })
     return () => el.removeEventListener('wheel', wheel)
   }, [])
 
-  useEffect(() => { if (!zoom.n) return; snug.current = false; setView(v => { const k = Math.min(80, Math.max(0.1, v.k * zoom.by)), f = k / v.k, mx = size[0] / 2, my = size[1] / 2; return { k, x: mx - (mx - v.x) * f, y: my - (my - v.y) * f } }) }, [zoom])
+  useEffect(() => {
+    if (!zoom.n) return
+    snug.current = false
+    setView(v => zoomAt(v, zoom.by, size[0] / 2, size[1] / 2))
+  }, [zoom])
 
   const place = (b: Pt) => {
     const { start } = live.current, { tool, kind, doc, sides } = get()
@@ -85,7 +98,7 @@ export function Sheet2D() {
       if (typing() || get().dialog || get().onMaterial) return
       const { start, cursor, typed } = live.current, s = get(), k = e.key, on = document.activeElement
       if (e.type === 'keyup' && k === ' ') space.current = false
-      // Lists keep every key, sliders their arrows, and a control reached with Tab the key that presses it. After a click, Space still pans
+      // Keep keyboard navigation intact while allowing Space to pan after a click.
       if (on instanceof HTMLSelectElement || (k.startsWith('Arrow') && on?.matches('[type=range]')) || (k === ' ' && tabbed && on?.matches('button, summary, input'))) return
       if (k === ' ') { space.current = e.type === 'keydown'; e.preventDefault(); return }
       if (e.type === 'keyup' || e.metaKey || e.ctrlKey) return
@@ -105,7 +118,7 @@ export function Sheet2D() {
       const t = ({ v: 'select', s: 'stretch', l: 'line', r: 'rect', c: 'circle', b: 'base', g: 'glue', m: 'measure', a: 'place' } as const)[k.toLowerCase()]
       if (t) { setStart(null); setTyped(''); return set({ tool: t, nodes: [] }) }
       if (k.toLowerCase() === 'x' && s.tool === 'place') return set({ placing: { ...s.placing, turned: !s.placing.turned } })
-      const n = (['cut', 'valley', 'mountain', 'perf', 'add', 'peel'] as const)[+k - 1]
+      const n = KINDS[+k - 1]
       if (n) setKind(n)
     }
     window.addEventListener('keydown', key); window.addEventListener('keyup', key); window.addEventListener('pointerdown', point, true)
@@ -147,7 +160,6 @@ export function Sheet2D() {
       set({ sel: next, face: -1 }); drag.current = { ...base, ...(e.shiftKey && sel.has(id) && { drop: id }), from: snap(w, doc.segs, reach).p, mode: 'move' }
       return
     }
-    // The topmost add-on or peeled area under the pointer
     const hit = e.shiftKey ? undefined : [...layers.patches].reverse().find(p => p.faces.length && inLoop(w, p.outer) && !p.holes.some(h => inLoop(w, h)))
     if (hit) { if (!hit.segs.every(i => sel.has(i))) selectPatch(hit); drag.current = { ...base, from: snap(w, doc.segs, reach).p, mode: 'move' } }
     else drag.current = { ...base, mode: 'marquee' }

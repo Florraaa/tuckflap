@@ -28,7 +28,7 @@
   },
   "scripts": {
     "start": "vite build && electron .",
-    "dev": "vite & sleep 2; COMPOSER_DEV_URL=http://localhost:5199 electron .; kill %1",
+    "dev": "node scripts/dev.mjs",
     "check": "tsc",
     "test": "vitest run",
     "app": "vite build && electron-builder --mac dir",

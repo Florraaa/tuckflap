@@ -164,7 +164,7 @@ export async function save(as = false): Promise<boolean> {
   } catch (e) { toast(`Could not save: ${message(e)}`, true); return false }
 }
 
-export async function exportAs(kind: 'glb' | 'obj' | 'stl' | 'dxf' | 'svg' | 'png' | 'a4' | 'letter') {
+async function exportAs(kind: 'glb' | 'obj' | 'stl' | 'dxf' | 'svg' | 'png' | 'a4' | 'letter') {
   const { sheet, doc, plan } = get(), paper = kind === 'a4' || kind === 'letter'
   if (!sheet.parts.length) return toast('There is no closed panel to export yet.', true)
   if (kind === 'dxf' || kind === 'svg') {

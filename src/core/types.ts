@@ -1,7 +1,8 @@
 export type Pt = [number, number]
 export type V3 = [number, number, number]
 /** `add` and `peel` outline areas laid on top of the board; the rest shape the board itself. */
-export type Kind = 'cut' | 'valley' | 'mountain' | 'perf' | 'add' | 'peel'
+export const KINDS = ['cut', 'valley', 'mountain', 'perf', 'add', 'peel'] as const
+export type Kind = typeof KINDS[number]
 /** crease = pressed line (default), halfcut = cut part way from the outside, vgroove = V milled from the inside */
 export type Method = 'halfcut' | 'vgroove'
 

@@ -2,7 +2,7 @@ import { readLength } from '../src/core/units'
 import { Vector3 } from 'three'
 import { describe, expect, test } from 'vitest'
 import { between, fitAdvice, inspect, lift, plan as planOf, pose } from '../src/core/fold'
-import { buildSheet, closeGaps, splitAtCrossings, wholeFolds } from '../src/core/sheet'
+import { buildSheet, closeGaps, cutsOverFolds, trimCuts, splitAtCrossings, wholeFolds } from '../src/core/sheet'
 import { carry, follows } from '../src/core/carry'
 import { ITEMS, clearOfHoles, coverPanel, plate, punch, shape } from '../src/core/extras'
 import { strength } from '../src/core/strength'
@@ -11,8 +11,8 @@ import { flip } from '../src/core/mirror'
 import { TEMPLATES, type Spec } from '../src/core/templates'
 import { bounds, dist, emptyDoc, newId, type Doc, type Kind, type Mark, type Pt } from '../src/core/types'
 
-export const line = (kind: Kind, p: Pt, q: Pt, more = {}) => ({ id: newId(), kind, p, q, ...more })
-export const box = (x0: number, y0: number, x1: number, y1: number) => [line('cut', [x0, y0], [x1, y0]), line('cut', [x1, y0], [x1, y1]), line('cut', [x1, y1], [x0, y1]), line('cut', [x0, y1], [x0, y0])]
+const line = (kind: Kind, p: Pt, q: Pt, more = {}) => ({ id: newId(), kind, p, q, ...more })
+const box = (x0: number, y0: number, x1: number, y1: number) => [line('cut', [x0, y0], [x1, y0]), line('cut', [x1, y0], [x1, y1]), line('cut', [x1, y1], [x0, y1]), line('cut', [x0, y1], [x0, y0])]
 const run = (doc: Doc) => { const sheet = buildSheet(doc), plan = planOf(doc, sheet); return { sheet, plan, report: inspect(doc, sheet, plan) } }
 const SPEC: Spec = { block: [100, 80, 30], board: 1.5, clearance: 1, insert: 0 }, template = (id: string, spec: Partial<Spec> = {}) => TEMPLATES.find(t => t.id === id)!.make({ ...SPEC, ...spec })
 
@@ -374,4 +374,17 @@ test('glue flaps and tucks get their own length and shape, on a hexagon too', ()
   const s = buildSheet(walls.doc), side = walls.doc.segs.find(x => x.kind === 'cut' && freeEdges(walls.doc, s, new Set([x.id])).some(e => guess(s, e) === 'glue'))!, e = freeEdges(walls.doc, s, new Set([side.id]))[0]
   expect(suggest(walls.doc, s, e, 'glue')).toBe(15)
   const flap = addPanels(walls.doc, s, new Set([side.id]), 10, 'glue'); expect(flap.ends.length).toBe(1); expect(buildSheet(flap.doc).faces.filter(f => f.glue).length).toBe(1)
+})
+
+test('overlapping, reversed cuts leave ordered gaps and preserve the first segment ID', () => {
+  const cuts = [line('cut', [8, 0], [6, 0]), line('cut', [5, 0], [7, 0]), line('cut', [2, 0], [3, 0])]
+  for (const kind of ['valley', 'cut'] as const) {
+    const target = line(kind, [0, 0], [10, 0])
+    const segs = [...cuts, target]
+    const result = kind === 'cut' ? trimCuts(segs, buildSheet(emptyDoc())) : cutsOverFolds(segs)
+    const pieces = result.slice(cuts.length)
+    expect(pieces.map(s => [s.p, s.q])).toEqual([[[0, 0], [2, 0]], [[3, 0], [5, 0]], [[8, 0], [10, 0]]])
+    expect(pieces[0].id).toBe(target.id)
+    expect(new Set(result.map(s => s.id)).size).toBe(result.length)
+  }
 })

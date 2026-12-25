@@ -4,50 +4,22 @@ import { SIDES, foldRoom } from '../core/fold'
 import { freeEdges, guess, suggest, type Flap } from '../core/grow'
 import { strength } from '../core/strength'
 import type { Patch } from '../core/layers'
-import { MATERIALS, material } from '../core/materials'
+import { material } from '../core/materials'
 import { perSheet, production } from '../core/production'
 import { TEMPLATES, type Spec } from '../core/templates'
-import { STYLE, bounds, dist, emptyDoc, flatten, foldAngle, isFold, segPoints, type Doc, type Pt, type Kind, type Mark, type Method, type V3 } from '../core/types'
+import { KINDS, STYLE, bounds, dist, emptyDoc, flatten, foldAngle, isFold, segPoints, type Doc, type Pt, type Mark, type Method, type V3 } from '../core/types'
 import type { Role } from '../core/interpret'
 import { issues, verdict } from './checks'
 import { forgetRole, onChanged, openFile, reload, safeToReplace, setRole, setUnit } from './files'
 import { chains, faceAt } from '../core/sheet'
 import { HelpDialog, Line } from './Help'
 import { Sheet2D } from './Sheet2D'
-import { readLength } from '../core/units'
+import { Choice, MaterialPick, Num, Section } from './controls'
+import { formatNumber as fix } from '../core/units'
 import { stage } from './stage'
-import { DEFAULT_SPEC, commit, cover, dropDraft, editPatch, fromTemplate, get, growPanels, load, lostDraft, moveBy, offsetCopy, stretched, panelMark, patchFolds, patchSegs, pickedPatch, placePart, preview, recover, remove, resizePatch, resizeSelected, round, corners, run, saveMaterial, scaleAll, selectPatch, set, setKind, startWithBase, subscribe, toast, undo, use, type Board, type Tool } from './store'
+import { DEFAULT_SPEC, commit, cover, dropDraft, editPatch, fromTemplate, get, growPanels, load, lostDraft, moveBy, offsetCopy, stretched, panelMark, patchFolds, pickedPatch, placePart, preview, recover, remove, resizePatch, resizeSelected, round, corners, run, saveMaterial, scaleAll, selectPatch, set, setKind, startWithBase, subscribe, toast, undo, use, type Board, type Tool } from './store'
 
-const KINDS: Kind[] = ['cut', 'valley', 'mountain', 'perf', 'add', 'peel']
-const fix = (v: number) => String(+v.toFixed(2))
-
-/** Number box: commits on Enter or blur, arrow keys step. */
-function Num({ label, value, onChange, unit = 'mm', min = -Infinity, max = Infinity, step = 1, placeholder, title, onEnter }: { title?: string; /** Enter also does this, with the number as typed */ onEnter?: (v: number) => void;  label: string; value: number | undefined; onChange: (v: number) => void; unit?: string; min?: number; max?: number; step?: number; placeholder?: string }) {
-  const [text, setText] = useState<string | null>(null), shown = text ?? (value === undefined ? '' : fix(value)), dropped = useRef(false)
-  const apply = (raw: string) => { const v = readLength(raw, unit); setText(null); if (v === null) return raw.trim() ? toast(`“${raw.trim()}” is not a ${unit === 'mm' ? 'length' : 'number'}. Try 42, 4.2 cm or 1 5/8 in.`, true) : undefined; const c = +Math.min(max, Math.max(min, v)).toFixed(3); if (c !== +v.toFixed(3)) toast(`The ${c < v ? 'largest' : 'smallest'} is ${fix(c)}${unit && ` ${unit}`}.`); if (c !== value) onChange(c) }
-  return (
-    <label className="num" title={title}><span>{label}</span>
-      <input inputMode="decimal" value={shown} placeholder={placeholder} aria-label={label} onChange={e => setText(e.target.value)} onFocus={e => e.target.select()} onBlur={e => { if (!dropped.current && text !== null) apply(e.target.value); dropped.current = false }}
-        onKeyDown={e => { if (e.key === 'Enter') { const v = readLength(e.currentTarget.value, unit); e.currentTarget.blur(); if (v !== null) onEnter?.(v) } // blur commits, and gives ⌘Z back to the drawing
-          if (e.key === 'Escape') { dropped.current = true; e.stopPropagation(); e.preventDefault() /* or the window around it closes */; setText(null); e.currentTarget.blur() } if (e.key === 'ArrowUp' || e.key === 'ArrowDown') { e.preventDefault(); apply(String((parseFloat(shown) || 0) + (e.key === 'ArrowUp' ? 1 : -1) * step * (e.shiftKey ? 10 : 1))) } }} />
-      <i>{unit}</i></label>
-  )
-}
-const Section = ({ title, children, tone }: { title: string; children: React.ReactNode; tone?: string }) => <section className={tone}><h2>{title}</h2>{children}</section>
-
-function MaterialPick({ value, onPick, all, none }: { value: string | undefined; onPick: (name: string | undefined) => void; all?: boolean; none?: string }) {
-  const odd = value && !MATERIALS.some(m => m.name === value)
-  return <label className="num pick"><span>Material</span><select value={value ?? ''} onChange={e => (e.target.value === '+' ? set({ onMaterial: onPick }) : onPick(e.target.value || undefined))}>
-    {none && <option value="">{none}</option>}{odd && <option>{value}</option>}
-    {all && <optgroup label="Sheets and extras">{MATERIALS.filter(m => m.use === 'add').map(m => <option key={m.name}>{m.name}</option>)}</optgroup>}
-    <optgroup label="Board">{MATERIALS.filter(m => m.use === 'board').map(m => <option key={m.name} value={m.name}>{m.name}, {fix(m.t)} mm{m.hint && `: ${m.hint}`}</option>)}</optgroup><option value="+">New material…</option></select></label>
-}
-/** One of a few options, side by side. */
-function Choice<T extends string | number | undefined>({ label, value, options, onPick }: { label: string; value: T | undefined; options: [T, string][]; onPick: (v: T) => void }) {
-  return <div className="choice"><span>{label}</span><div className="seg-ctl" role="group" aria-label={label}>{options.map(([v, n]) => <button key={n} className={v === value ? 'on' : ''} aria-pressed={v === value} onClick={() => onPick(v)}>{n}</button>)}</div></div>
-}
 const GRAIN: [number | undefined, string][] = [[undefined, 'Not set'], [0, 'Across ↔'], [90, 'Up ↕']]
-/** Which side is which, seen as the finished box will stand. */
 function BlockSketch({ block: [w, d, h] }: { block: V3 }) {
   const k = 62 / Math.max(w + d * 0.5, h + d * 0.35), W = w * k, D = [d * k * 0.5, d * k * 0.35], H = h * k, x = (240 - W - D[0]) / 2, y = 84
   return <svg className="sketch" viewBox={`0 ${y - H - D[1] - 6} 240 ${H + D[1] + 26}`} aria-hidden><path d={`M${x} ${y}h${W}v${-H}h${-W}zM${x} ${y - H}l${D[0]} ${-D[1]}h${W}l${-D[0]} ${D[1]}M${x + W} ${y}l${D[0]} ${-D[1]}v${-H}`} /><text x={x + W / 2} y={y + 14}>Width (front)</text><text x={x + W + D[0] / 2 + 8} y={y - D[1] / 2 + 8} className="start">Depth</text><text x={x - 6} y={y - H / 2 + 4} className="end">Height</text></svg>
@@ -80,7 +52,6 @@ function GrowPanel() {
     <p className="hint">{as === 'glue' ? 'Glued to the inside of the wall beside it. It takes up one board thickness there.' : as === 'tuck' ? `Lies outside the wall it meets. To slide it in behind, make the lid ${fix(e.t * 1.5)} mm shorter first.` : `${fix(length - takes)} mm of it is inside the box; the fold takes ${fix(takes)} mm on this board.`}</p></>
 }
 
-/** What to do once a tool is chosen */
 const TELL: Partial<Record<Tool, [string, string]>> = {
   stretch: ['Stretch points', 'Drag a box around the corners you want to move. Then drag them, or type how far.'], measure: ['Measure', 'Click two points to see how far apart they are.'],
   base: ['Mark the base panel', 'Click the panel that stays flat on the table.'], glue: ['Mark a glue flap', 'Click a flap to mark it as glued, or to clear the mark.'],
@@ -256,7 +227,6 @@ function CheckPanel() {
 }
 /** Walls stand up, but nothing in the drawing says what holds them together. */
 const loose = ({ sheet, plan }: ReturnType<typeof get>) => { const base = sheet.parts[0].base; return plan.joints.filter(j => j.hinge >= 0 && j.parent === base && j.angle).length > 2 && !sheet.faces.some(f => f.glue || f.holes.length) }
-/** Always in view: the answer to "is this box all right?" */
 function Status() {
   use(s => s.report); use(s => s.origin); use(s => s.sized); const some = use(s => s.sheet.parts.length > 0 || s.doc.segs.length > 0)
   if (!some) return null
@@ -315,7 +285,6 @@ function Thumb({ id, spec }: { id: string; spec: Spec }) {
   const cut = useMemo(() => chains(segs.filter(s => s.kind === 'cut')).map(c => 'M' + c.flatMap(s => flatten(s)).join('L')).join(''), [segs])
   return <svg viewBox={`${b.x0 - pad} ${-b.y1 - pad} ${b.w + 2 * pad} ${b.h + 2 * pad}`}><g transform="scale(1 -1)"><path d={cut} stroke="#1c1d1f" />{segs.filter(s => isFold(s.kind)).map(s => <path key={s.id} d={`M${s.p}L${s.q}`} stroke={STYLE[s.kind].color} strokeOpacity="0.75" />)}</g></svg>
 }
-/** Each style half open, taken from the app's own 3D view */
 const PICTURES = import.meta.glob<string>('./cards/*.webp', { eager: true, query: '?url', import: 'default' })
 function NewDialog() {
   const saved = useMemo((): { id: string; spec: Spec } => { try { return JSON.parse(localStorage.getItem('spec') ?? '') } catch { return { id: 'mailer', spec: DEFAULT_SPEC } } }, []), now = useMemo(() => { const { doc, origin } = get(); return origin ?? (doc.segs.length ? { id: saved.id, spec: { ...saved.spec, block: doc.block, board: doc.board, material: doc.material, pad: undefined } } : saved) }, [saved]) // what is on screen comes first

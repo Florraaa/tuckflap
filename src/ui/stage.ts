@@ -201,7 +201,7 @@ class Stage {
 
   /** One still per stage, for the assembly pages of the PDF. */
   snapshots(): { image: Uint8Array; caption: string }[] {
-    const s = this.s, { sheet, plan, t } = s
+    const s = this.s, { sheet, plan } = s
     if (!sheet.parts.length) return []
     this.update({ ...s, face: -1, hover: -1, sel: new Set(), xray: false, flagged: false }) // no highlights on paper
     const keep = { pos: this.cam.position.clone(), target: this.orbit.target.clone(), ratio: this.gl.getPixelRatio(), size: this.gl.getSize(new THREE.Vector2()), aspect: this.cam.aspect }
@@ -209,7 +209,7 @@ class Stage {
     const dir = new THREE.Vector3(0.5, -0.8, 0.65).normalize()
     const out = ['Flat sheet', ...plan.stages.map((s, i) => `${i + 1}. ${s.text}`)].map((caption, stage) => {
       const { c, d } = this.aim(this.bounds(stage), dir)
-      this.block.visible = s.showBlock && stage >= plan.packed // the product goes in at the end
+      this.block.visible = s.showBlock && stage >= plan.packed
       this.cam.position.copy(c).add(dir.clone().multiplyScalar(d * 1.08)); this.cam.lookAt(c); this.cam.updateMatrixWorld()
       this.gl.render(this.scene, this.cam)
       const bin = atob(this.gl.domElement.toDataURL('image/png').split(',')[1])

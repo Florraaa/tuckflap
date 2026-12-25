@@ -74,7 +74,7 @@ export function inset(loop: Pt[], d: number): Pt[] {
 export const polygon = (kind: Kind, loop: Pt[]): Seg[] => loop.map((p, i) => seg(kind, p, loop[(i + 1) % loop.length]))
 
 /** Nearest cut edge to a point, for things that belong on an edge. */
-export function nearestEdge(segs: Seg[], p: Pt, reach: number): { at: Pt; along: number } | null {
+function nearestEdge(segs: Seg[], p: Pt, reach: number): { at: Pt; along: number } | null {
   let best: { at: Pt; along: number } | null = null, d = reach
   for (const s of segs) if (s.kind === 'cut' && !s.c) { const [t, e] = project(p, s.p, s.q); if (e < d) { d = e; best = { at: lerp(s.p, s.q, t), along: Math.atan2(s.q[1] - s.p[1], s.q[0] - s.p[0]) } } }
   return best

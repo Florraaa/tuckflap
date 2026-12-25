@@ -1,3 +1,5 @@
+export const formatNumber = (v: number) => String(+v.toFixed(2))
+
 /** A typed length in millimetres: "42", "12,5", "4.2 cm", `4 in`, `5 1/2"`. null when it cannot be read. */
 export function readLength(raw: string, unit = 'mm'): number | null {
   const m = raw.trim().replace(',', '.').match(/^([+-]?\d*\.?\d+)?(?:(?:\s+|(?=\d+\/))(\d+)\/(\d+))?\s*(mm|cm|m|in|inch|inches|"|”|″|ft|'|’|°|g|kg)?\.?$/i)

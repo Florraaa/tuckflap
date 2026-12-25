@@ -1,11 +1,12 @@
+import { formatNumber as fix } from '../core/units'
 import { fitAdvice, plain, type Item } from '../core/fold'
 import { ROOM } from '../core/grow'
 import { closeGaps, cutsOverFolds, faceAt, trimCuts } from '../core/sheet'
 import { dist, isBoard, isFold, type V3 } from '../core/types'
 import { commit, fromTemplate, run, selectPatch, set, type State } from './store'
 
-export interface Issue { text: string; bad: boolean; go?: () => void; fixes?: [string, () => void][] }
-const fix = (v: number) => String(+v.toFixed(2)), cap = (t: string) => t[0].toUpperCase() + t.slice(1)
+interface Issue { text: string; bad: boolean; go?: () => void; fixes?: [string, () => void][] }
+const cap = (t: string) => t[0].toUpperCase() + t.slice(1)
 /** Folds a flute or grain direction makes harder: along the flutes, or across the grain of thick solid board. */
 function hardFolds(s: State, turn: number) {
   return s.sheet.parts.flatMap((p, i) => {

@@ -2,13 +2,13 @@ import { material, type Material } from './materials'
 import { bounds, dist, flatten, isBoard, isFold, lerp, newId, type Doc, type Kind, type Mark, type Pt, type Seg } from './types'
 
 /** Lines closer than this are treated as touching (mm). */
-export const SNAP = 0.1
+const SNAP = 0.1
 
 export interface Edge { u: number; v: number; seg: Seg }
 /** Loops are vertex indices; the outer loop runs counter-clockwise. */
-export interface Face { id: number; loop: number[]; holes: number[][]; area: number; part: number; glue: boolean; name?: string; tear?: Mark }
+interface Face { id: number; loop: number[]; holes: number[][]; area: number; part: number; glue: boolean; name?: string; tear?: Mark }
 /** A shared fold (or perforation). Face `a` lies left of u→v, `b` right. */
-export interface Hinge { a: number; b: number; u: number; v: number; seg: Seg }
+interface Hinge { a: number; b: number; u: number; v: number; seg: Seg }
 export interface Part { faces: number[]; base: number; mark?: Mark; t: number; material: Material; grain?: number }
 export interface Sheet {
   pts: Pt[]; edges: Edge[]; faces: Face[]; hinges: Hinge[]; parts: Part[]
@@ -225,33 +225,52 @@ export function closeGaps(segs: Seg[], reach = 1): Seg[] {
   return out
 }
 
-/** Straight cuts without the stretches that lie on a working fold, a perforation or an earlier cut. The sheet reads such lines as one, and so must a cutter. */
+type Span = [number, number]
+
+function subtractSpans(seg: Seg, length: number, spans: Span[], point: (distance: number) => Pt): Seg[] {
+  const covered = spans
+    .map(([a, b]): Span => a <= b ? [a, b] : [b, a])
+    .filter(([a, b]) => Math.min(b, length) - Math.max(a, 0) > SNAP)
+    .sort(([a], [b]) => a - b)
+  if (!covered.length) return [seg]
+
+  const pieces: Seg[] = []
+  let start = 0
+  covered.push([length, length])
+  for (const [a, b] of covered) {
+    if (a - start > SNAP) {
+      pieces.push({ ...seg, id: pieces.length ? newId() : seg.id, p: point(start), q: point(a) })
+    }
+    start = Math.max(start, b)
+  }
+  return pieces
+}
+
+/** Avoid cutting twice over a working fold, perforation or earlier cut. */
 export function trimCuts(segs: Seg[], s: Sheet): Seg[] {
   const under = s.hinges.filter(h => h.seg.kind !== 'cut').map((h): [Pt, Pt] => [s.pts[h.u], s.pts[h.v]])
   return segs.flatMap(c => {
     const l = dist(c.p, c.q)
     if (c.kind !== 'cut' || c.c || l < SNAP) return [c]
-    const x = (c.q[0] - c.p[0]) / l, y = (c.q[1] - c.p[1]) / l, along = (p: Pt) => (p[0] - c.p[0]) * x + (p[1] - c.p[1]) * y, off = (p: Pt) => Math.abs((p[1] - c.p[1]) * x - (p[0] - c.p[0]) * y)
-    const taken = under.filter(o => o.every(p => off(p) < SNAP)).map(o => o.map(along).sort((a, b) => a - b)).filter(([a, b]) => Math.min(b, l) - Math.max(a, 0) > SNAP).sort((a, b) => a[0] - b[0])
+    const x = (c.q[0] - c.p[0]) / l, y = (c.q[1] - c.p[1]) / l
+    const along = (p: Pt) => (p[0] - c.p[0]) * x + (p[1] - c.p[1]) * y
+    const off = (p: Pt) => Math.abs((p[1] - c.p[1]) * x - (p[0] - c.p[0]) * y)
+    const spans = under.filter(o => o.every(p => off(p) < SNAP)).map(([a, b]): Span => [along(a), along(b)])
     under.push([c.p, c.q])
-    if (!taken.length) return [c]
-    const left: [number, number][] = []; let at = 0
-    for (const [a, b] of [...taken, [l, l]]) { if (a - at > SNAP) left.push([at, a]); at = Math.max(at, b) }
-    const point = (d: number): Pt => (d <= 0 ? c.p : d >= l ? c.q : [c.p[0] + x * d, c.p[1] + y * d])
-    return left.map(([a, b], i) => ({ ...c, id: i ? newId() : c.id, p: point(a), q: point(b) }))
+    return subtractSpans(c, l, spans, d => d <= 0 ? c.p : d >= l ? c.q : [c.p[0] + x * d, c.p[1] + y * d])
   })
 }
 
-/** Where a straight cut lies on a straight fold, let the cut win: the fold gives up that stretch. */
+/** A straight cut takes priority where it covers a fold or lies within it. */
 export function cutsOverFolds(segs: Seg[]): Seg[] {
   const cuts = segs.filter(s => s.kind === 'cut' && !s.c)
+  const contains = (a: Seg, b: Seg) => project(b.p, a.p, a.q)[1] < SNAP && project(b.q, a.p, a.q)[1] < SNAP
   return segs.flatMap(f => {
     if (!isFold(f.kind) || f.c) return [f]
-    const l = dist(f.p, f.q), on = cuts.filter(c => project(c.p, f.p, f.q)[1] < SNAP && project(c.q, f.p, f.q)[1] < SNAP || (project(f.p, c.p, c.q)[1] < SNAP && project(f.q, c.p, c.q)[1] < SNAP)).map(c => [c.p, c.q].map(p => ((p[0] - f.p[0]) * (f.q[0] - f.p[0]) + (p[1] - f.p[1]) * (f.q[1] - f.p[1])) / l).sort((a, b) => a - b)).filter(([a, b]) => Math.min(b, l) - Math.max(a, 0) > SNAP).sort((a, b) => a[0] - b[0])
-    if (!on.length) return [f]
-    const left: [number, number][] = []; let at = 0
-    for (const [a, b] of [...on, [l, l]]) { if (a - at > SNAP) left.push([at, a]); at = Math.max(at, b) }
-    return left.map(([a, b], i) => ({ ...f, id: i ? newId() : f.id, p: lerp(f.p, f.q, a / l), q: lerp(f.p, f.q, b / l) }))
+    const l = dist(f.p, f.q)
+    const along = (p: Pt) => ((p[0] - f.p[0]) * (f.q[0] - f.p[0]) + (p[1] - f.p[1]) * (f.q[1] - f.p[1])) / l
+    const spans = cuts.filter(c => contains(f, c) || contains(c, f)).map((c): Span => [along(c.p), along(c.q)])
+    return subtractSpans(f, l, spans, d => lerp(f.p, f.q, d / l))
   })
 }
 

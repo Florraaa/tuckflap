@@ -15,7 +15,7 @@ import { bounds, dist, emptyDoc, isBoard, isFold, mapSeg, newId, segPoints, type
 export type Tool = 'select' | 'stretch' | 'line' | 'rect' | 'circle' | 'base' | 'glue' | 'measure' | 'place'
 export type Board = 'own' | 'kraft' | 'white' | 'grey' | 'black'
 /** A drawing in the undo history, with the template it was following */
-export interface Step { doc: Doc; origin: State['origin'] }
+interface Step { doc: Doc; origin: State['origin'] }
 export interface State {
   doc: Doc; sheet: Sheet; plan: Plan; report: Report
   past: Step[]; future: Step[]
@@ -145,7 +145,7 @@ export function fromTemplate(id: string, spec: Spec, keep = false) {
   commit(kept || { ...made, grain: state.doc.grain, load: state.doc.load }, { origin, sel: new Set(), face: -1, fit: state.fit + 1, ...(other && { file: null, foreign: false, stale: false, name: tpl.name }) })
 }
 
-export const patchSegs = (ids: Set<number>, f: (s: Seg) => Seg) => commit({ ...state.doc, segs: state.doc.segs.map(s => (ids.has(s.id) ? f(s) : s)) })
+const patchSegs = (ids: Set<number>, f: (s: Seg) => Seg) => commit({ ...state.doc, segs: state.doc.segs.map(s => (ids.has(s.id) ? f(s) : s)) })
 /** Change the selected folds, all pieces of each. */
 export const patchFolds = (f: (s: Seg) => Seg, show: (doc: Doc) => void = commit) => { const ids = wholeFolds(state.sheet, state.sel); show({ ...state.doc, segs: state.doc.segs.map(s => (ids.has(s.id) && isFold(s.kind) ? f(s) : s)) }) }
 export function setKind(kind: Kind) {
@@ -156,7 +156,7 @@ export function remove() {
   if (!state.sel.size) return
   commit({ ...state.doc, segs: state.doc.segs.filter(s => !state.sel.has(s.id)), marks: state.doc.marks.filter(m => !state.sel.has(m.id)) }, { sel: new Set() })
 }
-export const mapSelected = (doc: Doc, sel: Set<number>, f: (p: Pt) => Pt): Doc => ({ ...doc, segs: doc.segs.map(s => (sel.has(s.id) ? mapSeg(s, f) : s)), marks: doc.marks.map(m => (sel.has(m.id) ? { ...m, at: f(m.at) } : m)) })
+const mapSelected = (doc: Doc, sel: Set<number>, f: (p: Pt) => Pt): Doc => ({ ...doc, segs: doc.segs.map(s => (sel.has(s.id) ? mapSeg(s, f) : s)), marks: doc.marks.map(m => (sel.has(m.id) ? { ...m, at: f(m.at) } : m)) })
 /** Move the picked points; lines that own only one of them stretch. */
 export function stretched(doc: Doc, nodes: Pt[], dx: number, dy: number): Doc {
   const hit = (p: Pt) => nodes.some(n => dist(n, p) < 0.01), f = (p: Pt): Pt => (hit(p) ? [p[0] + dx, p[1] + dy] : p)
@@ -218,7 +218,7 @@ export function round(r: number) {
   }
   set({ past: [...before.past.slice(-199), { doc: before.doc, origin: before.origin }], sel: new Set([...ids, ...added]) }); keepDraft()
 }
-export function fillet(r: number) {
+function fillet(r: number) {
   const c = corner()
   if (!c || !(r > 0)) return toast('Select two lines that share a corner first.', true)
   const far = (s: Seg) => (dist(s.p, c.at) < 0.1 ? s.q : s.p), dir = (s: Seg): Pt => { const f = far(s), l = dist(f, c.at); return [(f[0] - c.at[0]) / l, (f[1] - c.at[1]) / l] }
@@ -237,7 +237,7 @@ export function panelMark(type: Mark['type'], face: number, patch: Partial<Mark>
   commit({ ...doc, marks: old ? doc.marks.map(m => (m === old ? { ...m, ...patch } : m)) : [...doc.marks, { id: newId(), type, at: at ?? insideOf(face), ...patch }] })
 }
 /** A spot on a panel, clear of its other marks where possible. */
-export function insideOf(face: number): Pt {
+function insideOf(face: number): Pt {
   const { sheet, plan, doc } = state, b = bounds(sheet.faces[face].loop.map(i => sheet.pts[i])), piece = plan.layers.pieces.find(p => p.kind === 'board' && p.face === face)!
   const spots: Pt[] = [0.5, 0.35, 0.65, 0.2, 0.8].flatMap(v => [0.5, 0.3, 0.7].map((u): Pt => [b.x0 + b.w * u, b.y0 + b.h * v])), [i, j, k] = piece.tris.map(n => piece.pts[n])
   return spots.find(p => faceAt(sheet, p)?.id === face && doc.marks.every(m => dist(m.at, p) > 6)) ?? spots.find(p => faceAt(sheet, p)?.id === face) ?? [(i[0] + j[0] + k[0]) / 3, (i[1] + j[1] + k[1]) / 3]

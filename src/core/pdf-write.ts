@@ -3,7 +3,7 @@ import { blockLabel, boardLabel, extraLabels, foldLabel, markLabel } from './int
 import { buildLayers, outlines } from './layers'
 import { layOut, production } from './production'
 import { buildSheet, chains, faceAt, inLoop, project } from './sheet'
-import { STYLE, bounds, dist, isFold, lerp, mapSeg, pt, segPoints, type Doc, type Kind, type Pt, type Seg } from './types'
+import { KINDS, STYLE, bounds, dist, isFold, lerp, mapSeg, pt, segPoints, type Doc, type Kind, type Pt, type Seg } from './types'
 
 const rgbOf = (hex: string) => [1, 3, 5].map(i => parseInt(hex.slice(i, i + 2), 16) / 255) as [number, number, number]
 const INK = rgb(0.25, 0.25, 0.25)
@@ -83,7 +83,7 @@ export async function writePdf(doc: Doc, title: string, views: { image: Uint8Arr
   ;[...(more.template ? [more.template] : []), ...extraLabels(doc)].forEach((l, i) => text(l, i ? side + 48 * (i - 1) : side, foot - (more.template && !i ? 26 : 29.5), 2.4))
   text('Scale 1:1. Drawn from the inside of the box: good side of the board face down.', side, foot - 33, 2.4)
   bar(side, foot - 38.5, 100, 0.6); bar(side, foot - 39.7, 0.2, 3); bar(side + 100, foot - 39.7, 0.2, 3); text('Print at 100% (actual size), not "fit to page". This bar is then 100 mm long.', side, foot - 43.5, 2.4)
-  const legend = (['cut', 'valley', 'mountain', 'perf', 'add', 'peel'] as const).filter(k => (k !== 'add' && k !== 'peel') || doc.segs.some(s => s.kind === k))
+  const legend = KINDS.filter(k => (k !== 'add' && k !== 'peel') || doc.segs.some(s => s.kind === k))
   legend.forEach((k, i) => {
     const st = STYLE[k], x = 118, y = foot - 9 - i * (legend.length > 4 ? 4.4 : 6), color = rgb(...rgbOf(st.color)), pattern = st.dash.length ? st.dash : [16, 0]
     for (let at = 0, j = 0; at < 15.9; at += pattern[j++ % pattern.length]) if (j % 2 === 0) bar(x + at, y + 0.7, Math.min(pattern[j % pattern.length], 16 - at), 0.35, color)
@@ -125,6 +125,6 @@ export async function writePdf(doc: Doc, title: string, views: { image: Uint8Arr
 }
 
 /** The standard PDF fonts cover Western European letters only (WinAnsi); anything else would stop the file from being written. */
-export const printable = (s: string) => s.normalize('NFC').replace(/[^\x20-\x7e\xa1-\xac\xae-\xff€‚ƒ„…†‡ˆ‰Š‹ŒŽ‘’“”•–—˜™š›œžŸ]/gu, c => (/\s/.test(c) ? ' ' : '_'))
+const printable = (s: string) => s.normalize('NFC').replace(/[^\x20-\x7e\xa1-\xac\xae-\xff€‚ƒ„…†‡ˆ‰Š‹ŒŽ‘’“”•–—˜™š›œžŸ]/gu, c => (/\s/.test(c) ? ' ' : '_'))
 /** Names in a drawing that lose letters on the way into a PDF. */
 export const unprintable = (doc: Doc) => [...new Set([doc.material, ...doc.marks.flatMap(m => [m.text, m.material])])].filter((s): s is string => !!s && printable(s).replace(/\s/g, '') !== s.normalize('NFC').replace(/\s/g, ''))

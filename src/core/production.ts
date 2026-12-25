@@ -2,12 +2,12 @@ import type { Layers, Patch } from './layers'
 import { trimCuts, type Sheet } from './sheet'
 import { bounds, dist, flatten, isFold, mapSeg, type Doc, type Pt, type Seg } from './types'
 
-export interface CutRow { what: string; material: string; t: number; w: number; h: number; count: number; /** cm² */ area: number; /** grams, all of them together */ weight: number }
+interface CutRow { what: string; material: string; t: number; w: number; h: number; count: number; /** cm² */ area: number; /** grams, all of them together */ weight: number }
 export interface Production { rows: CutRow[]; weight: number; cut: number; fold: number; blank: { w: number; h: number } }
 
 const length = (segs: Seg[]) => segs.reduce((n, s) => { const f = flatten(s); return n + f.slice(1).reduce((m, p, i) => m + dist(f[i], p), 0) }, 0)
 const holeArea = (sheet: Sheet, f: number) => sheet.faces[f].holes.reduce((n, h) => n + Math.abs(h.reduce((s, i, k) => { const p = sheet.pts[i], q = sheet.pts[h[(k + 1) % h.length]]; return s + p[0] * q[1] - q[0] * p[1] }, 0) / 2), 0)
-export const netArea = (sheet: Sheet, f: number) => sheet.faces[f].area - holeArea(sheet, f)
+const netArea = (sheet: Sheet, f: number) => sheet.faces[f].area - holeArea(sheet, f)
 
 /** Folds that belong to a stuck-on piece only, such as a seal over an edge: the board has no crease there. */
 export function pieceFolds(sheet: Sheet, layers: Layers): Set<number> { const idle = new Set(sheet.idle.map(s => s.id)); return new Set(layers.hinges.map(h => h.seg.id).filter(i => idle.has(i))) }
