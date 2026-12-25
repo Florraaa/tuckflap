@@ -4,7 +4,10 @@ Draw a cardboard box flat, watch it fold in 3D, and save it as a PDF that people
 
 ## Run it
 
-Built app: `release/mac-arm64/Packaging Composer.app`. Drag it to Applications if you like.
+Built app (after `npm run app`):
+
+- **macOS**: `release/mac-arm64/Packaging Composer.app` (or `release/mac/` on Intel). Drag it to Applications if you like.
+- **Windows**: `release/win-unpacked/Packaging Composer.exe`. Run `npm run dist:win` on Windows to build an installer.
 
 From source:
 
@@ -13,7 +16,9 @@ npm install
 npm run dev        # run Electron with Vite hot reload
 npm start          # build and run
 npm run check      # type-check source, tests and build configs
-npm run app        # rebuild the Mac app into release/
+npm run app        # build the unpacked app for this OS into release/
+npm run dist:mac   # build a macOS DMG into release/
+npm run dist:win   # build a Windows installer into release/
 npm test           # geometry, PDF and template tests
 npm run test:app   # drives the real app
 ```
@@ -41,14 +46,14 @@ npm run test:app   # drives the real app
 | Key | Tool | Key | Action |
 |---|---|---|---|
 | V | Select | 1 to 6 | Cut, valley, mountain, perforation, added piece, peeled area |
-| S | Stretch points | Arrows | Move 1 mm (Shift 10, Option 0.1) |
+| S | Stretch points | Arrows | Move 1 mm (Shift 10, Option/Alt 0.1) |
 | L, R, C | Line, rectangle, circle | Shift | Keep lines straight |
 | M | Measure | Space + drag | Pan |
 | A | Add or take away | X | Turn the piece before placing it |
-| B | Mark the base panel | Pinch or Cmd + scroll | Zoom |
-| G | Mark a glue flap | Cmd + Return | Fold or unfold |
+| B | Mark the base panel | Pinch or Cmd/Ctrl + scroll | Zoom |
+| G | Mark a glue flap | Cmd/Ctrl + Return/Enter | Fold or unfold |
 
-Double-click a line to select everything joined to it. Drag one line and the lines joined to it follow; hold Cmd to pull it off, or Option to drag a copy. Lengths can be typed in mm, cm or inches.
+Double-click a line to select everything joined to it. Drag one line and the lines joined to it follow; hold Cmd (Mac) or Ctrl (Windows) to pull it off, or Option/Alt to drag a copy. Lengths can be typed in mm, cm or inches.
 
 **To make a box longer by hand:** press S, drag around the points on one side, and type the distance.
 
@@ -97,4 +102,4 @@ The line at the bottom of the side panel always says whether the box is all righ
 
 ## Code
 
-`src/core` has no UI: `sheet.ts` turns lines into panels, `fold.ts` folds and checks them, `interpret.ts` holds the drawing rules, `pdf-read.ts` and `pdf-write.ts` handle files, `templates.ts` the boxes, `grow.ts` panels added to an edge, `mirror.ts` mirroring and turning, `layers.ts` everything stuck on or peeled off, `extras.ts` the palette, `strength.ts` the board comparison, `tiles.ts` the paper template, `units.ts` typed lengths, `cutfile.ts` DXF and SVG, `production.ts` the cut list. `src/ui` is the interface, with every check in `checks.ts`, and `electron/` the Mac shell.
+`src/core` has no UI: `sheet.ts` turns lines into panels, `fold.ts` folds and checks them, `interpret.ts` holds the drawing rules, `pdf-read.ts` and `pdf-write.ts` handle files, `templates.ts` the boxes, `grow.ts` panels added to an edge, `mirror.ts` mirroring and turning, `layers.ts` everything stuck on or peeled off, `extras.ts` the palette, `strength.ts` the board comparison, `tiles.ts` the paper template, `units.ts` typed lengths, `cutfile.ts` DXF and SVG, `production.ts` the cut list. `src/ui` is the interface, with every check in `checks.ts`, and `electron/` the desktop shell.

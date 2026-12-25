@@ -17,7 +17,7 @@ import { Sheet2D } from './Sheet2D'
 import { Choice, MaterialPick, Num, Section } from './controls'
 import { formatNumber as fix } from '../core/units'
 import { stage } from './stage'
-import { DEFAULT_SPEC, commit, cover, dropDraft, editPatch, fromTemplate, get, growPanels, load, lostDraft, moveBy, offsetCopy, stretched, panelMark, patchFolds, pickedPatch, placePart, preview, recover, remove, resizePatch, resizeSelected, round, corners, run, saveMaterial, scaleAll, selectPatch, set, setKind, startWithBase, subscribe, toast, undo, use, type Board, type Tool } from './store'
+import { DEFAULT_SPEC, commit, cover, dropDraft, editPatch, fromTemplate, get, growPanels, isMac, load, lostDraft, moveBy, offsetCopy, stretched, panelMark, patchFolds, pickedPatch, placePart, preview, recover, remove, resizePatch, resizeSelected, round, corners, run, saveMaterial, scaleAll, selectPatch, set, setKind, startWithBase, subscribe, toast, undo, use, type Board, type Tool } from './store'
 
 const GRAIN: [number | undefined, string][] = [[undefined, 'Not set'], [0, 'Across ↔'], [90, 'Up ↕']]
 function BlockSketch({ block: [w, d, h] }: { block: V3 }) {
@@ -68,7 +68,7 @@ function SelectionPanel() {
   if (tool === 'place') return <Palette />
   if (patch) return <PatchPanel patch={patch} />
   if (face >= 0 && sheet.faces[face]?.part >= 0 && !sel.size) return <PanelPanel face={face} />
-  if (nodes.length) return <Section title={`${nodes.length} point${nodes.length > 1 ? 's' : ''}`}><p className="hint">Drag a point to stretch the lines attached to it, or type a distance and press Return.</p><div className="row2"><Num label="Right" value={by[0]} onChange={v => setBy([v, by[1]])} onEnter={v => moveBy(v, by[1])} /><Num label="Up" value={by[1]} onChange={v => setBy([by[0], v])} onEnter={v => moveBy(by[0], v)} /></div><button className="wide" onClick={() => moveBy(...by)}>Move points</button></Section>
+  if (nodes.length) return <Section title={`${nodes.length} point${nodes.length > 1 ? 's' : ''}`}><p className="hint">Drag a point to stretch the lines attached to it, or type a distance and press {isMac ? 'Return' : 'Enter'}.</p><div className="row2"><Num label="Right" value={by[0]} onChange={v => setBy([v, by[1]])} onEnter={v => moveBy(v, by[1])} /><Num label="Up" value={by[1]} onChange={v => setBy([by[0], v])} onEnter={v => moveBy(by[0], v)} /></div><button className="wide" onClick={() => moveBy(...by)}>Move points</button></Section>
   const told = TELL[tool]
   if (told && !segs.length) return <Section title={told[0]}><p className="hint">{told[1]}</p></Section>
   if (tool === 'select' && !segs.length && sheet.parts.length) return null // nothing here to style: leave the room to the box and its checks
@@ -271,7 +271,7 @@ function Stage3D() {
       </div>
       {!parts && <p className="empty">The folded box appears here once the outline is closed.</p>}
       {parts > 0 && n > 0 && <div className="timeline">
-        <button className="play" onClick={() => run('play')} aria-label={playing ? 'Pause' : t >= n ? 'Unfold' : 'Fold'} title="Fold or unfold (⌘↩)"><svg width="14" height="14"><path d={playing ? 'M3 1v12M11 1v12' : 'M2 1l11 6-11 6z'} fill="currentColor" stroke="currentColor" strokeWidth={playing ? 3 : 0} /></svg></button>
+        <button className="play" onClick={() => run('play')} aria-label={playing ? 'Pause' : t >= n ? 'Unfold' : 'Fold'} title={isMac ? 'Fold or unfold (⌘↩)' : 'Fold or unfold (Ctrl+Enter)'}><svg width="14" height="14"><path d={playing ? 'M3 1v12M11 1v12' : 'M2 1l11 6-11 6z'} fill="currentColor" stroke="currentColor" strokeWidth={playing ? 3 : 0} /></svg></button>
         <div className="track"><input type="range" min={0} max={n} step={0.001} value={t} aria-label="Fold position" onChange={e => { way.current = 1; set({ t: +e.target.value, playing: false }) }}
           onKeyDown={e => { const d = { ArrowRight: 1, ArrowUp: 1, ArrowLeft: -1, ArrowDown: -1 }[e.key]; if (d) { e.preventDefault(); way.current = 1; set({ t: Math.min(n, Math.max(0, d > 0 ? Math.floor(t + 1) : Math.ceil(t - 1))), playing: false }) } }} />{plan.stages.slice(0, -1).map((s, i) => <i key={i} title={s.text} className={i + 1 === plan.packed ? 'packed' : ''} style={{ left: `calc(7px + (100% - 14px) * ${(i + 1) / n})` }} />)}</div>
         <output title={name}>{name}</output>
@@ -317,7 +317,7 @@ function MaterialDialog() {
     <div className="row2"><Num label="Usual thickness" value={m.t} min={0.01} step={0.1} onChange={t => to({ t })} /><Num label="Weight" unit="g/m²" value={m.gsm} min={0} step={10} onChange={gsm => to({ gsm })} /></div>
     <Choice label="Used as" value={m.use} options={[['board', 'Board'], ['add', 'Something stuck on']]} onPick={use => to({ use })} />
     <div className="row2"><Num label="Flute spacing, 0 if solid" value={m.flute} min={0} step={0.1} onChange={flute => to({ flute })} /><label className="num"><span>Colour</span><input type="color" value={m.color} onChange={e => to({ color: e.target.value })} /></label></div>
-    <p className="hint">Kept on this Mac. Files carry the name and thickness.</p>
+    <p className="hint">Kept on this computer. Files carry the name and thickness.</p>
     <footer><button onClick={() => set({ onMaterial: null })}>Cancel</button><button className="primary" disabled={!m.name.trim()} onClick={add}>Add material</button></footer>
   </dialog>
 }

@@ -5,7 +5,7 @@ import { ITEMS, shape as shapeOf } from '../core/extras'
 import { material } from '../core/materials'
 import { crossing, faceAt, inLoop, project } from '../core/sheet'
 import { KINDS, STYLE, bounds, dist, foldAngle, isFold, lerp, newId, segPoints, type Doc, type Mark, type Pt, type Seg } from '../core/types'
-import { baseCentre, commit, get, moveBy, moved as shifted, place as putDown, preview, remove, run, selectPatch, set, setKind, stretched, toggleMark, typing, use } from './store'
+import { baseCentre, commit, get, isMac, moveBy, moved as shifted, place as putDown, preview, remove, run, selectPatch, set, setKind, stretched, toggleMark, typing, use } from './store'
 
 interface View { k: number; x: number; y: number } // screen = (x + k·X, y − k·Y)
 
@@ -185,10 +185,11 @@ export function Sheet2D() {
     let dx = to.p[0] - d.from[0], dy = to.p[1] - d.from[1]
     if (d.mode === 'move' && !e.shiftKey) { const mid = centring(d.doc, get().sel, dx, dy); if (mid) [dx, dy] = mid; setGuide(mid && [mid[2], mid[3], mid[4], mid[5]]) }
     d.by = [dx, dy]
-    // Joined lines come along; Command pulls one off
+    // Joined lines come along; Cmd (Mac) or Ctrl (Windows) pulls one off
+    const detach = isMac ? e.metaKey : e.ctrlKey
     const was = d.mode === 'end' && d.doc.segs.find(g => g.id === d.id)![d.end!]
-    if (was) preview(e.metaKey ? { ...d.doc, segs: d.doc.segs.map(g => (g.id === d.id ? { ...g, [d.end!]: to.p } : g)) } : stretched(d.doc, [was], to.p[0] - was[0], to.p[1] - was[1]))
-    if (d.mode === 'move') preview(shifted(d.doc, get().sel, dx, dy, e.metaKey || !!d.before))
+    if (was) preview(detach ? { ...d.doc, segs: d.doc.segs.map(g => (g.id === d.id ? { ...g, [d.end!]: to.p } : g)) } : stretched(d.doc, [was], to.p[0] - was[0], to.p[1] - was[1]))
+    if (d.mode === 'move') preview(shifted(d.doc, get().sel, dx, dy, detach || !!d.before))
     if (d.mode === 'stretch') preview(stretched(d.doc, nodes, dx, dy))
   }
   const up = (e: PointerEvent) => {
@@ -300,7 +301,7 @@ export function Sheet2D() {
         {only && !only.c && tool === 'select' && <text className="readout" x={(X(only.p) + X(only.q)) / 2 + 12} y={(Y(only.p) + Y(only.q)) / 2 - 12}>{dist(only.p, only.q).toFixed(2)} mm{isFold(only.kind) ? `, ${foldAngle(only)}°` : ''}</text>}
       </svg>
       {sheet.parts.length > 0 && <div className="inside" title="You are looking at the side that ends up inside. Print and the good side of the board go on the other side.">Inside of the box</div>}
-      <div className="corner" onPointerDown={e => e.stopPropagation()} onPointerUp={e => e.stopPropagation()}><button onClick={() => run('fit')} title="Show the whole sheet (⌘0)">Fit</button><span>{Math.round((px / (96 / 25.4)) * 100)}%</span>{cursor && <span>{cursor.p[0].toFixed(1)}, {cursor.p[1].toFixed(1)}</span>}{hover >= 0 && sheet.faces[hover] && (() => { const b = bounds(sheet.faces[hover].loop.map(i => sheet.pts[i])), { w, h } = between(sheet, plan, hover); return <span>{sheet.faces[hover].name ?? 'Panel'} {b.w.toFixed(1)} × {b.h.toFixed(1)} mm{w !== null && h !== null ? `, ${w.toFixed(1)} × ${h.toFixed(1)} between its walls` : w !== null || h !== null ? `, ${(w ?? h)!.toFixed(1)} between its walls` : ''}</span> })()}</div>
+      <div className="corner" onPointerDown={e => e.stopPropagation()} onPointerUp={e => e.stopPropagation()}><button onClick={() => run('fit')} title={isMac ? 'Show the whole sheet (⌘0)' : 'Show the whole sheet (Ctrl+0)'}>Fit</button><span>{Math.round((px / (96 / 25.4)) * 100)}%</span>{cursor && <span>{cursor.p[0].toFixed(1)}, {cursor.p[1].toFixed(1)}</span>}{hover >= 0 && sheet.faces[hover] && (() => { const b = bounds(sheet.faces[hover].loop.map(i => sheet.pts[i])), { w, h } = between(sheet, plan, hover); return <span>{sheet.faces[hover].name ?? 'Panel'} {b.w.toFixed(1)} × {b.h.toFixed(1)} mm{w !== null && h !== null ? `, ${w.toFixed(1)} × ${h.toFixed(1)} between its walls` : w !== null || h !== null ? `, ${(w ?? h)!.toFixed(1)} between its walls` : ''}</span> })()}</div>
     </div>
   )
 }

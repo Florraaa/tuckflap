@@ -1,6 +1,6 @@
 :root {
   --bench: #dfe2e1; --panel: #f4f5f4; --sheet: #ffffff; --ink: #1c1d1f; --soft: #5f6467; --rule: #cbd0ce; --field: #ffffff; --line: #8b9290; --hot: #d9560b; --hot-bg: #ffe9da; --bad: #b3261e; --bad-bg: #fbe4e1; --good: #22663f;
-  font: 12px/1.45 -apple-system, BlinkMacSystemFont, sans-serif; color: var(--ink); -webkit-font-smoothing: antialiased; user-select: none; cursor: default;
+  font: 12px/1.45 -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; color: var(--ink); -webkit-font-smoothing: antialiased; user-select: none; cursor: default;
 }
 * { box-sizing: border-box }
 html, body, #root, .app { height: 100%; margin: 0; overflow: hidden }
@@ -16,7 +16,8 @@ button.link { border: 0; background: none; padding: 0; text-align: left; text-de
 button.wide { width: 100% }
 .app { display: flex; flex-direction: column; background: var(--bench) }
 
-header { -webkit-app-region: drag; height: 48px; flex: none; display: flex; align-items: center; gap: 16px; padding: 0 12px 0 92px; background: var(--panel); border-bottom: 1px solid var(--rule) }
+header { height: 48px; flex: none; display: flex; align-items: center; gap: 16px; padding: 0 12px; background: var(--panel); border-bottom: 1px solid var(--rule) }
+[data-platform="darwin"] header { -webkit-app-region: drag; padding-left: 92px }
 header .doc { flex: 1; min-width: 0; display: flex; gap: 8px; align-items: baseline }
 header b { font-size: 13px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap }
 header span { color: var(--soft); white-space: nowrap }
@@ -89,7 +90,7 @@ input[type=range] { appearance: none; width: 100%; background: none; height: 16p
 input[type=range]::-webkit-slider-runnable-track { height: 2px; background: #8d9592; border-radius: 1px }
 input[type=range]::-webkit-slider-thumb { appearance: none; width: 14px; height: 14px; margin-top: -6px; border-radius: 50%; background: var(--ink) }
 
-aside { background: var(--panel); border-left: 1px solid var(--rule); overflow-y: auto }
+aside { background: var(--panel); border-left: 1px solid var(--rule); overflow-y: auto; scrollbar-width: thin }
 section { padding: 12px; border-bottom: 1px solid var(--rule); display: grid; gap: 8px }
 section.warn { background: var(--hot-bg) }
 h2 { font-size: 12px; font-weight: 600; margin: 0 } p { margin: 0 }
@@ -118,10 +119,10 @@ select { border: 1px solid var(--line); border-radius: 4px; background: var(--fi
 
 dialog.new { width: min(980px, 94vw); height: min(690px, 92vh); padding: 0; border: 1px solid #a5acaa; border-radius: 10px; background: var(--panel); color: inherit; overflow: hidden; box-shadow: 0 24px 70px #0004 }
 dialog.new[open] { display: grid; grid-template-columns: 290px 1fr } dialog::backdrop { background: #1c1d1f40 }
-dialog .left { padding: 22px; display: flex; flex-direction: column; gap: 10px; border-right: 1px solid var(--rule); min-height: 0; overflow: auto } dialog .grow { flex: 1 }
+dialog .left { padding: 22px; display: flex; flex-direction: column; gap: 10px; border-right: 1px solid var(--rule); min-height: 0; overflow: auto; scrollbar-width: thin } dialog .grow { flex: 1 }
 dialog h1 { font-size: 19px; line-height: 1.2; margin: 0; font-weight: 650; letter-spacing: -.01em } dialog p { color: var(--soft) }
 dialog .right { display: flex; flex-direction: column; min-height: 0; background: var(--bench) }
-.cards { flex: 1; overflow: auto; padding: 16px; display: grid; grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); gap: 10px; align-content: start }
+.cards { flex: 1; overflow: auto; scrollbar-width: thin; padding: 16px; display: grid; grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); gap: 10px; align-content: start }
 .cards button { display: grid; grid-template-rows: 116px auto auto; justify-items: start; gap: 3px; padding: 10px; text-align: left; white-space: normal; border-radius: 6px } .cards button.on { background: #fff; color: var(--ink); border-color: var(--ink); box-shadow: 0 0 0 1px var(--ink) }
 .cards svg { width: 100%; height: 108px } .cards path { fill: none; vector-effect: non-scaling-stroke; stroke-width: 1 } .cards span { color: var(--soft); font-size: 11px }
 dialog footer { display: flex; justify-content: flex-end; gap: 8px; padding: 12px 16px; background: var(--panel); border-top: 1px solid var(--rule) }

@@ -31,7 +31,9 @@
     "dev": "node scripts/dev.mjs",
     "check": "tsc",
     "test": "vitest run",
-    "app": "vite build && electron-builder --mac dir",
+    "app": "vite build && electron-builder --dir",
+    "dist:mac": "vite build && electron-builder --mac",
+    "dist:win": "vite build && electron-builder --win --x64",
     "test:app": "vite build && vitest run --dir tests --config vitest.e2e.ts"
   },
   "build": {
@@ -46,12 +48,28 @@
       "!node_modules"
     ],
     "mac": {
-      "target": "dir",
+      "target": "dmg",
       "category": "public.app-category.graphics-design",
       "icon": "build/icon.png",
       "identity": "-",
       "hardenedRuntime": false,
       "gatekeeperAssess": false
+    },
+    "win": {
+      "target": [
+        {
+          "target": "nsis",
+          "arch": [
+            "x64"
+          ]
+        }
+      ],
+      "icon": "build/icon.png",
+      "signExecutable": false
+    },
+    "nsis": {
+      "oneClick": false,
+      "allowToChangeInstallationDirectory": true
     },
     "fileAssociations": [
       {

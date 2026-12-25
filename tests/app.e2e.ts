@@ -198,7 +198,7 @@ test.concurrent('the chosen material survives a blank sheet and a file that name
 test.concurrent('saving never replaces another app’s version unasked, or claims a file it could not write', opts, async ctx => {
   const { page, menu, answer, confirm } = await start(ctx), file = join(dir, 'shared.pdf'), title = () => page.locator('.doc b').innerText()
   await page.click('text=Create box'); await answer(file); await menu('save'); await toast(page, /Saved shared/); await page.locator('text=Watching file').waitFor()
-  await answer('/nonexistent-dir/other.pdf'); await menu('save-as'); await toast(page, /Could not save/); expect(await title()).toBe('shared')
+  await answer(join(dir, 'no-such-dir', 'other.pdf')); await menu('save-as'); await toast(page, /Could not save/); expect(await title()).toBe('shared')
   // A change on disk leaves the New Box window and its numbers alone
   await menu('new'); await page.locator('dialog.new').getByLabel('Height').fill('77'); await page.waitForTimeout(1600); const pdf = await PDFDocument.load(readFileSync(file)); pdf.setCreator('Adobe Illustrator'); writeFileSync(file, await pdf.save()); await toast(page, /Reloaded/)
   expect(await page.locator('dialog.new').getByLabel('Height').inputValue()).toBe('77'); await page.click('dialog >> text=Cancel')
@@ -359,4 +359,15 @@ test.concurrent('a tray from four full-length folds can be saved by cutting its 
   await page.keyboard.press('l'); await page.keyboard.press('2'); await line([30, 0], [30, 140]); await line([130, 0], [130, 140]); await line([0, 30], [160, 30]); await line([0, 110], [160, 110])
   expect(await side(page)).toContain('the corner needs a cut'); await page.keyboard.press('1'); for (const x of [30, 130]) for (const [a, b] of [[0, 30], [110, 140]]) { await page.keyboard.press('l'); await line([x, a], [x, b]) }
   await page.keyboard.press('v'); await page.click('text=Cut here instead'); expect(await side(page)).not.toContain('Panels miss each other')
+})
+
+test.concurrent('platform metadata and shortcuts match the OS', opts, async ctx => {
+  const { page, menu } = await start(ctx)
+  await page.click('dialog >> text=Blank sheet')
+  const platform = await page.evaluate(() => ({ attr: document.documentElement.dataset.platform, desk: window.desk?.platform }))
+  expect(platform.attr).toBe(process.platform); expect(platform.desk).toBe(process.platform)
+  await menu('keys'); const text = await page.locator('dialog.helper').innerText()
+  if (process.platform === 'darwin') { expect(text).toContain('Cmd + drag'); expect(text).toContain('Option + drag') }
+  else { expect(text).toContain('Ctrl + drag'); expect(text).toContain('Alt + drag') }
+  await page.click('dialog.helper >> text=Done')
 })

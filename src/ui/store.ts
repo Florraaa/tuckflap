@@ -14,6 +14,7 @@ import { bounds, dist, emptyDoc, isBoard, isFold, mapSeg, newId, segPoints, type
 
 export type Tool = 'select' | 'stretch' | 'line' | 'rect' | 'circle' | 'base' | 'glue' | 'measure' | 'place'
 export type Board = 'own' | 'kraft' | 'white' | 'grey' | 'black'
+export const isMac = typeof window !== 'undefined' && window.desk ? window.desk.platform === 'darwin' : typeof navigator !== 'undefined' && /Mac|iPhone|iPad/i.test(navigator.platform)
 /** A drawing in the undo history, with the template it was following */
 interface Step { doc: Doc; origin: State['origin'] }
 export interface State {

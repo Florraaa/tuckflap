@@ -1,13 +1,14 @@
 import { useEffect, useRef, type ReactNode } from 'react'
 import { STYLE, type Kind } from '../core/types'
 import { pieceFolds } from '../core/production'
-import { get, set, use } from './store'
+import { get, isMac, set, use } from './store'
 
 export const Line = ({ kind }: { kind: Kind }) => <svg width="30" height="8" aria-hidden><path d="M1 4H29" stroke={STYLE[kind].color} strokeWidth="1.6" strokeDasharray={{ cut: '', valley: '6 3', mountain: '8 2.5 1.5 2.5', perf: '1.6 2.4', add: '11 3', peel: '3 3' }[kind]} /></svg>
 
 const LINES: [Kind, string][] = [['cut', 'Solid black. Outline, slots and windows'], ['valley', 'Dashed blue. The panel folds up, towards you'], ['mountain', 'Dash-dot red. The panel folds down, away from you'], ['perf', 'Dotted green. Stays flat until it is torn'], ['add', 'Long-dash orange. Outline of something stuck on'], ['peel', 'Short-dash magenta. Outline of a layer stripped off']]
 const LABELS: [string, string][] = [['BASE', 'in the panel that stays on the table'], ['120° #2', 'on a fold: its angle, and the step it happens at'], ['GLUE', 'in a glue flap'], ['NAME Lid', 'in a panel, to name it'], ['BOARD 1.5 mm E-flute', 'outside the drawing'], ['BLOCK 100 x 80 x 30 mm', 'the product: width, depth, height']]
-const KEYS: [string, string][] = [['V', 'Select'], ['S', 'Stretch points'], ['L, R, C', 'Line, rectangle, circle'], ['A', 'Add or take away'], ['M', 'Measure'], ['B, G', 'Mark the base panel, mark a glue flap'], ['1 to 6', 'Line kinds, in the order of the list'], ['Arrows', 'Move 1 mm. Shift 10, Option 0.1'], ['Shift', 'Keep straight, or add to the selection'], ['Option + drag', 'Drag a copy'], ['Cmd + drag', 'Pull one line off its neighbours'], ['Double-click', 'Select every line joined to this one'], ['Space + drag', 'Move the view'], ['Pinch, Cmd + scroll', 'Zoom'], ['Cmd + Return', 'Fold or unfold']]
+const MOD = isMac ? 'Cmd' : 'Ctrl', ALT = isMac ? 'Option' : 'Alt', ENTER = isMac ? 'Return' : 'Enter'
+const KEYS: [string, string][] = [['V', 'Select'], ['S', 'Stretch points'], ['L, R, C', 'Line, rectangle, circle'], ['A', 'Add or take away'], ['M', 'Measure'], ['B, G', 'Mark the base panel, mark a glue flap'], ['1 to 6', 'Line kinds, in the order of the list'], ['Arrows', `Move 1 mm. Shift 10, ${ALT} 0.1`], ['Shift', 'Keep straight, or add to the selection'], [`${ALT} + drag`, 'Drag a copy'], [`${MOD} + drag`, 'Pull one line off its neighbours'], ['Double-click', 'Select every line joined to this one'], ['Space + drag', 'Move the view'], [`Pinch, ${MOD} + scroll`, 'Zoom'], [`${MOD} + ${ENTER}`, 'Fold or unfold']]
 const Table = ({ rows }: { rows: [ReactNode, string][] }) => <table className="help"><tbody>{rows.map(([a, b], i) => <tr key={i}><th>{a}</th><td>{b}</td></tr>)}</tbody></table>
 
 /** What a cutter has to do with each layer that is really in the file. */

@@ -14,6 +14,7 @@ import { stage } from './stage'
 declare global {
   interface Window {
     desk?: {
+      platform: string
       ready(): Promise<string | null>; choose(): Promise<string | null>; chooseSave(name: string, ext: string): Promise<string | null>
       read(file: string): Promise<Uint8Array>; write(file: string, data: Uint8Array): Promise<void>; watch(file: string | null): Promise<void>
       dirty(v: boolean): Promise<void>; title(name: string, file: string | null): Promise<void>; close(): Promise<void>
@@ -24,7 +25,8 @@ declare global {
 }
 pdfjs.GlobalWorkerOptions.workerSrc = workerUrl
 const desk = () => window.desk!
-const base = (f: string) => f.split('/').pop()!.replace(/\.(pdf|ai|svg|dxf)$/i, '')
+const filename = (f: string) => f.split(/[\\/]/).pop()!
+const base = (f: string) => filename(f).replace(/\.(pdf|ai|svg|dxf)$/i, '')
 const message = (e: unknown) => (e instanceof Error ? e.message.replace(/^Error invoking remote method '\w+': (Error: )?/, '') : String(e))
 
 /** `ours`: last written by this app. `rules`: drawn by the published rules, which stays true after a round trip through Illustrator. */
@@ -77,11 +79,11 @@ export async function openFile(file: string) {
   try {
     const { raw, ours, rules } = await parse(file)
     if (mine !== opening) return // a later file was opened meanwhile
-    if (!raw.strokes.length) return toast(`No stroked lines were found on page 1 of ${file.split('/').pop()}. Filled shapes and images are not read as a dieline.`, true)
+    if (!raw.strokes.length) return toast(`No stroked lines were found on page 1 of ${filename(file)}. Filled shapes and images are not read as a dieline.`, true)
     const { doc, patch, hasBlock } = understand(raw, answers(rules), true)
     load(doc, { ...patch, showBlock: hasBlock, file, name: base(file), foreign: !ours })
     await desk().watch(file)
-  } catch (e) { toast(`Could not open ${file.split('/').pop()}: ${message(e)}`, true) }
+  } catch (e) { toast(`Could not open ${filename(file)}: ${message(e)}`, true) }
 }
 
 /** Where the timeline should stand after a re-read. A closed box stays closed even when it has gained or lost folds. */
@@ -159,7 +161,7 @@ export async function save(as = false): Promise<boolean> {
     if (!get().dirty) dropDraft()
     await desk().watch(file)
     const odd = unprintable(doc)
-    toast(`Saved ${file.split('/').pop()}${odd.length ? `. A PDF cannot hold every letter of “${odd.join('”, “')}”, so those show as _ when it is opened again` : ''}${open()}`, !!odd.length || !!open())
+    toast(`Saved ${filename(file)}${odd.length ? `. A PDF cannot hold every letter of “${odd.join('”, “')}”, so those show as _ when it is opened again` : ''}${open()}`, !!odd.length || !!open())
     return true
   } catch (e) { toast(`Could not save: ${message(e)}`, true); return false }
 }
@@ -173,7 +175,7 @@ async function exportAs(kind: 'glb' | 'obj' | 'stl' | 'dxf' | 'svg' | 'png' | 'a
   }
   const file = await desk().chooseSave(`${get().name}${kind === 'dxf' || kind === 'svg' ? ' cutting' : paper ? ' paper template' : ''}.${paper ? 'pdf' : kind}`, paper ? 'pdf' : kind)
   if (!file) return
-  try { await desk().write(file, kind === 'dxf' ? new TextEncoder().encode(writeDxf(doc, plan.layers)) : kind === 'svg' ? new TextEncoder().encode(writeSvg(doc, plan.layers)) : kind === 'png' ? stage.picture() : kind === 'a4' || kind === 'letter' ? await tile(await writePdf(doc, get().name, [], false, extras()), kind) : await stage.export(kind)); if (kind === 'dxf' || kind === 'svg') set({ dialog: 'guide' }); toast(`Exported ${file.split('/').pop()}${open()}`, !!open()) } catch (e) { toast(`Could not export: ${message(e)}`, true) }
+  try { await desk().write(file, kind === 'dxf' ? new TextEncoder().encode(writeDxf(doc, plan.layers)) : kind === 'svg' ? new TextEncoder().encode(writeSvg(doc, plan.layers)) : kind === 'png' ? stage.picture() : kind === 'a4' || kind === 'letter' ? await tile(await writePdf(doc, get().name, [], false, extras()), kind) : await stage.export(kind)); if (kind === 'dxf' || kind === 'svg') set({ dialog: 'guide' }); toast(`Exported ${filename(file)}${open()}`, !!open()) } catch (e) { toast(`Could not export: ${message(e)}`, true) }
 }
 
 Object.assign(drawing, {
@@ -194,7 +196,7 @@ Object.assign(drawing, {
   'compare-file': async () => {
     const f = await desk().choose()
     if (!f) return
-    try { const { raw, rules } = await parse(f); compare(interpret(raw, answers(rules)).doc, base(f)) } catch (e) { toast(`Could not open ${f.split('/').pop()}: ${message(e)}`, true) }
+    try { const { raw, rules } = await parse(f); compare(interpret(raw, answers(rules)).doc, base(f)) } catch (e) { toast(`Could not open ${filename(f)}: ${message(e)}`, true) }
   },
 })
 export function onChanged(file: string) {

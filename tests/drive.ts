@@ -15,7 +15,7 @@ export async function start({ onTestFinished }: TestContext, args: string[] = []
   })
   onTestFinished(async () => {
     await app.close()
-    rmSync(profile, { recursive: true, force: true })
+    rmSync(profile, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 })
     expect(errors).toEqual([])
   })
 
