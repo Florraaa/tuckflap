@@ -5,13 +5,13 @@ import { _electron } from 'playwright'
 import { expect, type TestContext } from 'vitest'
 
 export async function start({ onTestFinished }: TestContext, args: string[] = []) {
-  const profile = mkdtempSync(join(tmpdir(), 'composer-'))
-  const executablePath = process.env.COMPOSER_APP
+  const profile = mkdtempSync(join(tmpdir(), 'tuckflap-'))
+  const executablePath = process.env.TUCKFLAP_APP
   const errors: string[] = []
   const app = await _electron.launch({
     executablePath: executablePath || undefined,
     args: [...(executablePath ? [] : ['.']), `--user-data-dir=${profile}`, ...args],
-    env: { ...process.env, COMPOSER_TEST: '1' },
+    env: { ...process.env, TUCKFLAP_TEST: '1' },
   })
   onTestFinished(async () => {
     await app.close()

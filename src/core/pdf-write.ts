@@ -11,7 +11,7 @@ const INK = rgb(0.25, 0.25, 0.25)
 /** Write the drawing at 1:1 following docs/DIELINE-RULES.md. Everything the reader needs is visible on page 1. */
 export async function writePdf(doc: Doc, title: string, views: { image: Uint8Array; caption: string }[] = [], cutList = true, more: { template?: string; /** The product size is not known, so none is written */ noBlock?: boolean } = {}): Promise<Uint8Array> {
   const pdf = await PDFDocument.create(), font = await pdf.embedFont(StandardFonts.Helvetica), bold = await pdf.embedFont(StandardFonts.HelveticaBold)
-  pdf.setTitle(title); pdf.setCreator('Packaging Composer')
+  pdf.setTitle(title); pdf.setCreator('Tuckflap')
   const b = bounds(doc.segs.length ? doc.segs.flatMap(segPoints) : [[0, 0], [100, 100]]), side = 18, foot = 46
   /** Fold labels closer than this read as one: end to end they need a gap, side by side only their height. */
   const hits = (o: { at: Pt; r: number }, p: Pt, r: number, size: number, a: number) => { const dx = p[0] - o.at[0], dy = p[1] - o.at[1]; return Math.abs(dx * Math.cos(a) + dy * Math.sin(a)) <= o.r + r + size && Math.abs(dy * Math.cos(a) - dx * Math.sin(a)) <= size * 1.2 + 0.6 }

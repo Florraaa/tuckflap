@@ -1,6 +1,6 @@
 # Dieline rules
 
-How to draw a box in Illustrator (or anything that writes PDF or SVG) so that Packaging Composer can fold it. Files saved by the app already follow these rules.
+How to draw a box in Illustrator (or anything that writes PDF or SVG) so that Tuckflap can fold it. Files saved by the app already follow these rules.
 
 The drawing is the only source. Nothing is hidden in the file: whatever the app reads, you can see on page 1.
 

@@ -12,7 +12,7 @@ try {
 
   const app = spawn(electron, ['.'], {
     stdio: 'inherit',
-    env: { ...process.env, COMPOSER_DEV_URL: url },
+    env: { ...process.env, TUCKFLAP_DEV_URL: url },
   })
   const stop = () => app.kill()
   process.once('SIGINT', stop)

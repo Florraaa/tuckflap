@@ -8,7 +8,7 @@ import { expect, test } from 'vitest'
 import { pt } from '../src/core/types'
 import { start } from './drive'
 
-const dir = mkdtempSync(join(tmpdir(), 'composer-e2e-')), opts = { timeout: 40000 }
+const dir = mkdtempSync(join(tmpdir(), 'tuckflap-e2e-')), opts = { timeout: 40000 }
 const shot = (page: Page, name: string) => page.screenshot({ path: `test-results/${name}.png` })
 const side = (page: Page) => page.locator('aside').innerText()
 const toast = (page: Page, text: RegExp) => page.locator('.toast', { hasText: text }).waitFor({ timeout: 8000 })

@@ -1,0 +1,10 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024">
+  <title>Tuckflap</title>
+  <rect x="100" y="100" width="824" height="824" rx="185" fill="#d9560b"/>
+  <!-- board: a T lying flat -->
+  <path d="M264 356H606V526V780a22 22 0 0 1-22 22H440a22 22 0 0 1-22-22V526H264a22 22 0 0 1-22-22V378a22 22 0 0 1 22-22Z" fill="#fff"/>
+  <!-- flap: the right arm, lifting at the crease -->
+  <path d="M606 356L748 232a34 34 0 0 1 56 26V376a44 44 0 0 1-15 33L606 526Z" fill="#ffc79f"/>
+  <!-- crease -->
+  <path d="M606 356V526" stroke="#1c1d1f" stroke-width="20" stroke-dasharray="42 22" fill="none"/>
+</svg>

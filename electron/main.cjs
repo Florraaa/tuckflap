@@ -4,16 +4,16 @@ const fs = require('node:fs')
 const path = require('node:path')
 
 const MAC = process.platform === 'darwin', WIN = process.platform === 'win32'
-if (WIN) app.setAppUserModelId('local.packaging-composer')
-if (!process.env.COMPOSER_TEST && !app.requestSingleInstanceLock()) {
+if (WIN) app.setAppUserModelId('cc.twosec.tuckflap')
+if (!process.env.TUCKFLAP_TEST && !app.requestSingleInstanceLock()) {
   app.quit()
   return
 }
 
 const TYPES = [{ name: 'Dielines', extensions: ['pdf', 'ai', 'svg', 'dxf'] }]
-const DEV = process.env.COMPOSER_DEV_URL
+const DEV = process.env.TUCKFLAP_DEV_URL
 const ICON = path.join(__dirname, '../build/icon.png')
-let win = null, dirty = false, closing = false, watched = null, pending = null, docName = 'Packaging Composer', tmpSeq = 0
+let win = null, dirty = false, closing = false, watched = null, pending = null, docName = 'Tuckflap', tmpSeq = 0
 /** The page may only read or write paths the user picked through a dialog, a drop, or the file manager. */
 const granted = new Set()
 const grant = p => { const full = path.resolve(p); granted.add(full); return full }
@@ -22,7 +22,7 @@ const send = (channel, ...args) => win?.webContents.send(channel, ...args)
 const fileArg = argv => argv.slice(1).find(a => !a.startsWith('-') && /\.(pdf|ai|svg|dxf)$/i.test(a))
 const syncTitle = () => {
   if (!win) return
-  win.setTitle(MAC || docName === 'Packaging Composer' ? docName : `${dirty ? '• ' : ''}${docName} — Packaging Composer`)
+  win.setTitle(MAC || docName === 'Tuckflap' ? docName : `${dirty ? '• ' : ''}${docName} — Tuckflap`)
 }
 
 function openPath(file) {
@@ -39,9 +39,9 @@ app.on('second-instance', (_, argv) => {
 
 function createWindow() {
   win = new BrowserWindow({
-    width: 1440, height: 900, minWidth: 980, minHeight: 620, show: !process.env.COMPOSER_TEST, backgroundColor: '#e4e6e5',
+    width: 1440, height: 900, minWidth: 980, minHeight: 620, show: !process.env.TUCKFLAP_TEST, backgroundColor: '#e4e6e5',
     ...(MAC ? { titleBarStyle: 'hiddenInset', trafficLightPosition: { x: 16, y: 16 } } : fs.existsSync(ICON) ? { icon: ICON } : {}),
-    webPreferences: { preload: path.join(__dirname, 'preload.cjs'), sandbox: true, contextIsolation: true, backgroundThrottling: !process.env.COMPOSER_TEST },
+    webPreferences: { preload: path.join(__dirname, 'preload.cjs'), sandbox: true, contextIsolation: true, backgroundThrottling: !process.env.TUCKFLAP_TEST },
   })
   if (DEV) win.loadURL(DEV); else win.loadFile(path.join(__dirname, '../dist/index.html'))
   win.webContents.setWindowOpenHandler(() => ({ action: 'deny' }))
@@ -52,13 +52,13 @@ function createWindow() {
     }
   })
   win.on('close', e => {
-    if (!dirty || closing || process.env.COMPOSER_TEST) return
+    if (!dirty || closing || process.env.TUCKFLAP_TEST) return
     e.preventDefault()
     const pick = dialog.showMessageBoxSync(win, { type: 'warning', message: 'Save changes before closing?', detail: 'Your changes will be lost if you don’t save them.', buttons: ['Save', 'Cancel', 'Don’t Save'], defaultId: 0, cancelId: 1 })
     if (pick === 0) send('menu', 'save-close')
     if (pick === 2) { closing = true; send('menu', 'discard-close') }
   })
-  win.on('closed', () => { win = null; dirty = closing = false; docName = 'Packaging Composer'; unwatch() })
+  win.on('closed', () => { win = null; dirty = closing = false; docName = 'Tuckflap'; unwatch() })
 }
 
 const unwatch = () => { if (watched) fs.unwatchFile(watched); watched = null }
@@ -159,7 +159,7 @@ app.whenReady().then(() => {
     ...(MAC ? [{ role: 'windowMenu' }] : []),
     { role: 'help', submenu: [
       item('How to Draw a Box in Illustrator', 'help'), item('Keyboard Shortcuts', 'keys'),
-      ...(MAC ? [] : [{ type: 'separator' }, { label: 'About Packaging Composer', click: () => dialog.showMessageBox(win, { type: 'info', title: 'About Packaging Composer', message: 'Packaging Composer', detail: `Version ${app.getVersion()}\nDraw a dieline, fold it in 3D, save it as a machine-readable PDF.` }) }]),
+      ...(MAC ? [] : [{ type: 'separator' }, { label: 'About Tuckflap', click: () => dialog.showMessageBox(win, { type: 'info', title: 'About Tuckflap', message: 'Tuckflap', detail: `Version ${app.getVersion()}\nDraw a dieline, fold it in 3D, save it as a machine-readable PDF.` }) }]),
     ] },
   ]))
   const initial = fileArg(process.argv)

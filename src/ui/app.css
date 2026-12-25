@@ -120,6 +120,7 @@ select { border: 1px solid var(--line); border-radius: 4px; background: var(--fi
 dialog.new { width: min(980px, 94vw); height: min(690px, 92vh); padding: 0; border: 1px solid #a5acaa; border-radius: 10px; background: var(--panel); color: inherit; overflow: hidden; box-shadow: 0 24px 70px #0004 }
 dialog.new[open] { display: grid; grid-template-columns: 290px 1fr } dialog::backdrop { background: #1c1d1f40 }
 dialog .left { padding: 22px; display: flex; flex-direction: column; gap: 10px; border-right: 1px solid var(--rule); min-height: 0; overflow: auto; scrollbar-width: thin } dialog .grow { flex: 1 }
+.brand { display: flex; align-items: center; gap: 7px; font-size: 13px; font-weight: 650 } .brand img { width: 32px; height: 32px; margin: -3px }
 dialog h1 { font-size: 19px; line-height: 1.2; margin: 0; font-weight: 650; letter-spacing: -.01em } dialog p { color: var(--soft) }
 dialog .right { display: flex; flex-direction: column; min-height: 0; background: var(--bench) }
 .cards { flex: 1; overflow: auto; scrollbar-width: thin; padding: 16px; display: grid; grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); gap: 10px; align-content: start }

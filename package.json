@@ -1,8 +1,10 @@
 {
-  "name": "packaging-composer",
-  "productName": "Packaging Composer",
+  "name": "tuckflap",
+  "productName": "Tuckflap",
   "version": "0.1.0",
   "private": true,
+  "license": "AGPL-3.0-or-later",
+  "author": "Mingzhou Gu",
   "description": "Draw a dieline, fold it in 3D, save it as a machine-readable PDF",
   "type": "module",
   "main": "electron/main.cjs",
@@ -37,14 +39,15 @@
     "test:app": "vite build && vitest run --dir tests --config vitest.e2e.ts"
   },
   "build": {
-    "appId": "local.packaging-composer",
-    "productName": "Packaging Composer",
+    "appId": "cc.twosec.tuckflap",
+    "productName": "Tuckflap",
     "directories": {
       "output": "release"
     },
     "files": [
       "dist",
       "electron",
+      "LICENSE",
       "!node_modules"
     ],
     "mac": {

@@ -37,7 +37,7 @@ async function parse(file: string): Promise<{ raw: Raw; ours: boolean; rules: bo
   const task = pdfjs.getDocument({ data: new Uint8Array(data), verbosity: 0 })
   try {
     const pdf = await task.promise, info = (await pdf.getMetadata()).info as { Creator?: string }
-    const raw = await readPdf(pdf, pdfjs.OPS), ours = info.Creator === 'Packaging Composer'
+    const raw = await readPdf(pdf, pdfjs.OPS), ours = info.Creator === 'Tuckflap'
     return { raw, ours, rules: ours || raw.texts.some(t => /^Scale 1:1\. Drawn from the inside/.test(t.text)) }
   } finally { void task.destroy() }
 }

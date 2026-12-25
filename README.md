@@ -1,13 +1,17 @@
-# Packaging Composer
+<img src="build/icon.svg" width="112" alt="">
 
-Draw a cardboard box flat, watch it fold in 3D, and save it as a PDF that people and software can both read. The product inside is a plain block of any size.
+# Tuckflap
+
+**Draw a box flat, watch it fold.**
+
+Tuckflap is a free packaging design app for macOS and Windows. Draw a dieline or start from a box template, see it fold around your product in 3D, and save it as a PDF that people and software can both read. The product is a plain block of any size.
 
 ## Run it
 
 Built app (after `npm run app`):
 
-- **macOS**: `release/mac-arm64/Packaging Composer.app` (or `release/mac/` on Intel). Drag it to Applications if you like.
-- **Windows**: `release/win-unpacked/Packaging Composer.exe`. Run `npm run dist:win` on Windows to build an installer.
+- **macOS**: `release/mac-arm64/Tuckflap.app` (or `release/mac/` on Intel). Drag it to Applications if you like.
+- **Windows**: `release/win-unpacked/Tuckflap.exe`. Run `npm run dist:win` on Windows to build an installer.
 
 From source:
 
@@ -103,3 +107,11 @@ The line at the bottom of the side panel always says whether the box is all righ
 ## Code
 
 `src/core` has no UI: `sheet.ts` turns lines into panels, `fold.ts` folds and checks them, `interpret.ts` holds the drawing rules, `pdf-read.ts` and `pdf-write.ts` handle files, `templates.ts` the boxes, `grow.ts` panels added to an edge, `mirror.ts` mirroring and turning, `layers.ts` everything stuck on or peeled off, `extras.ts` the palette, `strength.ts` the board comparison, `tiles.ts` the paper template, `units.ts` typed lengths, `cutfile.ts` DXF and SVG, `production.ts` the cut list. `src/ui` is the interface, with every check in `checks.ts`, and `electron/` the desktop shell.
+
+## License
+
+Copyright (C) 2026 Mingzhou Gu
+
+Tuckflap is free software under the [GNU Affero General Public License](LICENSE), version 3 or any later version. You may use, change and share it, including commercially. If you distribute a modified version, or let people use one over a network, you must offer them its source code under the same license. It comes with no warranty.
+
+The boxes you design with Tuckflap are yours. The license covers the app, not your designs.

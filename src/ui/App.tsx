@@ -1,3 +1,4 @@
+import logo from '../../build/icon.svg'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { ITEMS } from '../core/extras'
 import { SIDES, foldRoom } from '../core/fold'
@@ -294,7 +295,7 @@ function NewDialog() {
   const make = () => go(() => { fromTemplate(id, spec); void window.desk?.watch(null) })
   return (
     <dialog ref={ref} className="new" onCancel={() => set({ dialog: null })} aria-label="New box">
-      <div className="left"><h1>What goes in the box?</h1><p>Give its size as a plain block, the way it lies in the box.</p>
+      <div className="left"><div className="brand"><img src={logo} alt="" />Tuckflap</div><h1>What goes in the box?</h1><p>Give its size as a plain block, the way it lies in the box.</p>
         <BlockSketch block={spec.block} /><SpecFields spec={spec} onChange={setSpec} insert={TEMPLATES.find(t => t.id === id)?.usesInsert} />
         <div className="grow" />
         {draft && <button className="wide" onClick={recover}>Recover “{draft.name}”</button>}
