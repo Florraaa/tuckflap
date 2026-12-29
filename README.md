@@ -1,10 +1,25 @@
-<img src="build/icon.svg" width="112" alt="">
+<div align="center">
+
+<img src="build/icon.svg" width="120" alt="">
 
 # Tuckflap
 
 **Draw a box flat, watch it fold.**
 
-Tuckflap is a free packaging design app for macOS and Windows. Draw a dieline or start from a box template, see it fold around your product in 3D, and save it as a PDF that people and software can both read. The product is a plain block of any size.
+Free, open source packaging design for macOS and Windows
+
+[Get the app](#get-the-app) · [Three ways to work](#three-ways-to-work) · [Keys](#keys) · [Output](#output) · [License](#license)
+
+<img src="docs/images/folding.webp" width="100%" alt="Tuckflap with a flat mailer box drawing on the left. On the right, the same box folds up in 3D around a plain block until the lid closes.">
+
+</div>
+
+Draw a dieline or start from a box template, see it fold around your product in 3D, and save it as a PDF that people and software can both read. The product is a plain block of any size.
+
+- **Fits your product.** Type its size and the template works out the box, including the thickness of the board.
+- **Catches mistakes before you cut.** It warns you when the product does not fit or panels collide.
+- **Works with Illustrator.** Save there and the 3D view updates here.
+- **Ready to make.** Print a paper template at full size, or export DXF and SVG for a cutter.
 
 ## Get the app
 
@@ -26,26 +41,11 @@ There is no download yet, so you build it yourself. It takes a few minutes, most
 
 To update later, run `git pull`, `npm install` and `npm run app` in the same folder.
 
-## Working on the code
-
-```sh
-npm run dev        # run Electron with Vite hot reload
-npm start          # build and run
-npm run check      # type-check source, tests and build configs
-npm test           # geometry, PDF and template tests
-npm run test:app   # drives the real app
-npm run dist:mac   # build a macOS DMG into release/
-npm run dist:win   # build a Windows installer into release/ (on Windows)
-```
-
-- `src/core/` holds the document model in `types.ts`. Follow a drawing through `sheet.ts` for panel geometry, `layers.ts` for materials and `fold.ts` for 3D placement and fit checks.
-- `src/ui/store.ts` manages editing and undo. `Sheet2D.tsx` handles drawing, `stage.ts` renders the 3D preview and `files.ts` coordinates opening and saving.
-- `electron/` handles native menus, file access and the preload bridge. Restart `npm run dev` after changes here.
-- `tests/` contains unit tests and Playwright tests. Run one suite with `npm test -- tests/core.test.ts`. The Electron tests use temporary profiles and write screenshots to `test-results/`.
-
 ## Three ways to work
 
 **Start from a template.** Enter the block size, board and clearance, and pick a box. Change any number, or the box type, and the box follows, also after saving and reopening. Cutting a hole or moving a line fixes the size; the app says so and offers Undo.
+
+<img src="docs/images/templates.webp" width="100%" alt="The start screen: product size and board on the left, and seven box templates on the right: mailer, base and lid, tray and sleeve, two tuck cartons, tray, and sleeve.">
 
 **Draw it here.** Two ways to begin:
 
@@ -71,6 +71,8 @@ Double-click a line to select everything joined to it. Drag one line and the lin
 **To make a box longer by hand:** press S, drag around the points on one side, and type the distance.
 
 ## Strips, tape, peeling and tearing
+
+<img src="docs/images/seal-and-tear.webp" width="100%" alt="One mailer in three steps: the lid closing over the product, the box closed with a sticker seal, and the tear strip pulled off the front.">
 
 Press **A** and pick something, then click on the box:
 
@@ -113,7 +115,22 @@ The line at the bottom of the side panel always says whether the box is all righ
 - If folds form a closed ring, as in a folded web corner, the finished shape is checked but the panels can drift apart partway through the animation.
 - Spot colour names are not read, only their colour.
 
-## Code
+## Working on the code
+
+```sh
+npm run dev        # run Electron with Vite hot reload
+npm start          # build and run
+npm run check      # type-check source, tests and build configs
+npm test           # geometry, PDF and template tests
+npm run test:app   # drives the real app
+npm run dist:mac   # build a macOS DMG into release/
+npm run dist:win   # build a Windows installer into release/ (on Windows)
+```
+
+- `src/core/` holds the document model in `types.ts`. Follow a drawing through `sheet.ts` for panel geometry, `layers.ts` for materials and `fold.ts` for 3D placement and fit checks.
+- `src/ui/store.ts` manages editing and undo. `Sheet2D.tsx` handles drawing, `stage.ts` renders the 3D preview and `files.ts` coordinates opening and saving.
+- `electron/` handles native menus, file access and the preload bridge. Restart `npm run dev` after changes here.
+- `tests/` contains unit tests and Playwright tests. Run one suite with `npm test -- tests/core.test.ts`. The Electron tests use temporary profiles and write screenshots to `test-results/`.
 
 `src/core` has no UI: `sheet.ts` turns lines into panels, `fold.ts` folds and checks them, `interpret.ts` holds the drawing rules, `pdf-read.ts` and `pdf-write.ts` handle files, `templates.ts` the boxes, `grow.ts` panels added to an edge, `mirror.ts` mirroring and turning, `layers.ts` everything stuck on or peeled off, `extras.ts` the palette, `strength.ts` the board comparison, `tiles.ts` the paper template, `units.ts` typed lengths, `cutfile.ts` DXF and SVG, `production.ts` the cut list. `src/ui` is the interface, with every check in `checks.ts`, and `electron/` the desktop shell.
 
