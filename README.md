@@ -6,28 +6,37 @@
 
 Tuckflap is a free packaging design app for macOS and Windows. Draw a dieline or start from a box template, see it fold around your product in 3D, and save it as a PDF that people and software can both read. The product is a plain block of any size.
 
-## Run it
+## Get the app
 
-Built app (after `npm run app`):
+There is no download yet, so you build it yourself. It takes a few minutes, mostly waiting.
 
-- **macOS**: `release/mac-arm64/Tuckflap.app` (or `release/mac/` on Intel). Drag it to Applications if you like.
-- **Windows**: `release/win-unpacked/Tuckflap.exe`. Run `npm run dist:win` on Windows to build an installer.
+1. Install [Node.js](https://nodejs.org) 24 (LTS) or newer, and [Git](https://git-scm.com/downloads).
+2. Open Terminal (macOS) or Command Prompt (Windows) and run these one at a time:
 
-From source:
+   ```sh
+   git clone https://github.com/Florraaa/tuckflap.git
+   cd tuckflap
+   npm install
+   npm run app
+   ```
+
+3. Open the app from the new `release` folder:
+   - **macOS**: `release/mac-arm64/Tuckflap.app` (or `release/mac/` on Intel). Drag it to Applications if you like.
+   - **Windows**: `release/win-unpacked/Tuckflap.exe`. Keep it in its folder, because it needs the files next to it.
+
+To update later, run `git pull`, `npm install` and `npm run app` in the same folder.
+
+## Working on the code
 
 ```sh
-npm install
 npm run dev        # run Electron with Vite hot reload
 npm start          # build and run
 npm run check      # type-check source, tests and build configs
-npm run app        # build the unpacked app for this OS into release/
-npm run dist:mac   # build a macOS DMG into release/
-npm run dist:win   # build a Windows installer into release/
 npm test           # geometry, PDF and template tests
 npm run test:app   # drives the real app
+npm run dist:mac   # build a macOS DMG into release/
+npm run dist:win   # build a Windows installer into release/ (on Windows)
 ```
-
-## Working on the code
 
 - `src/core/` holds the document model in `types.ts`. Follow a drawing through `sheet.ts` for panel geometry, `layers.ts` for materials and `fold.ts` for 3D placement and fit checks.
 - `src/ui/store.ts` manages editing and undo. `Sheet2D.tsx` handles drawing, `stage.ts` renders the 3D preview and `files.ts` coordinates opening and saving.
